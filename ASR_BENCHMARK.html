@@ -96,7 +96,7 @@
       <h1>Local Speech Recognition Benchmark</h1>
       <p class="meta">RTX 1000 Ada Laptop GPU &middot; 6,141 MiB VRAM &middot; 6 models &middot; 5 recordings</p>
       <nav aria-label="Report sections">
-        <a href="#local">Local ranking</a><a href="#published">Published results</a><a href="#speed">Speed</a><a href="#vram">VRAM</a><a href="#method">Method and limits</a>
+        <a href="#local">Local ranking</a><a href="#published">Published results</a><a href="#speed">Speed</a><a href="#vram">VRAM</a><a href="#method">Method and limits</a><a href="#follow-up">Cohere vs. Granite</a>
       </nav>
     </div>
   </header>
@@ -230,6 +230,23 @@
         <p class="note">All ranked models ran inference on Windows using CUDA or Vulkan. Every matched run received the same 16 kHz mono audio windows selected by Silero VAD, with short pauses retained for context. No glossary was used and no recordings were uploaded. The Whisper Medium timings are matched-input reruns, not the original whole-audio pipeline. Earlier CPU-only MOSS excerpts were excluded.</p>
         <p class="note">On the 11:37 clip, Granite, Parakeet, Cohere, and Medium wrote <code>one build</code> where Turbo wrote <code>one bed</code>. That spot check does not establish an overall winner. Transcripts, per-window JSON and VRAM samples remain local under <code>%LOCALAPPDATA%\VideoTranscriptor\model-benchmark</code>.</p>
       </details>
+    </section>
+    <section id="follow-up" aria-labelledby="follow-up-heading">
+      <h2 id="follow-up-heading">Cohere vs. Granite Follow-up</h2>
+      <p class="note">Separate English test, no glossary. Both models received the same speech windows of at most 24 seconds. Times include loading and cached voice detection, not audio extraction.</p>
+      <div class="data" role="region" aria-label="Head-to-head timings" tabindex="0">
+        <table id="follow-up-timings" class="ranks" aria-labelledby="follow-up-heading">
+          <thead><tr><th scope="col">Recording</th><th scope="col">Tested audio</th><th scope="col">Windows</th><th scope="col">Granite Q8</th><th scope="col">Cohere BF16</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Chrome update for E2E</th><td>8:38 (full)</td><td>27</td><td class="best">26.96 s</td><td>38.18 s</td></tr>
+            <tr><th scope="row">User manual automation</th><td>3:00 (opening excerpt)</td><td>11</td><td class="best">12.13 s</td><td>19.24 s</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p><strong>Cohere:</strong> In the Chrome clip it wrote <code>Chrome version</code> instead of <code>conversion</code> (0:00) and <code>YAML</code> instead of <code>camel</code> (3:18), supported by the file filter on screen. In the manual clip it wrote <code>folders</code> where Granite wrote <code>followers</code>.</p>
+      <p><strong>Granite:</strong> In the Chrome opening, <code>ticket in the backlog</code> fits the discussion better than <code>ticket in the background</code>. In the manual clip (0:36), <code>drive folder</code> beats <code>dry folder</code>: Google Drive is visible.</p>
+      <p><strong>Neither:</strong> Both missed <code>WDIO</code> in the visible <code>wdio.conf.ts</code> (7:07 in the Chrome clip). Cohere's <code>117.3</code> was closer to the visible <code>v1.17.3</code> branch than Granite's <code>170.3</code> (near 7:30), but neither was exact. These are spot checks, not a word error rate.</p>
+      <p class="note">Cohere hit a PyTorch out-of-memory error with longer windows, without a new GPU driver or PCIe event. Both models then completed all 38 shorter windows on GPU. Cohere's 4,428 MiB allocator limit is not a measured VRAM peak. Granite remains the faster default; Cohere is useful for a second pass on technical terms. Verify exact identifiers and versions against the source.</p>
     </section>
   </main>
   <footer class="wrap"><a href="ASR_BENCHMARK.md">Markdown report</a></footer>

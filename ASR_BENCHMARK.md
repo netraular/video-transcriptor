@@ -83,3 +83,18 @@ Earlier PyTorch peaks are separate measurements: Cohere 4.39 GiB on the 6:12 cli
 - Qwen and Cohere used a 4,550 MiB PyTorch allocator limit, with no CPU inference, model changes, or changes to drivers or Windows settings. This limits PyTorch allocations, not total device usage. One successful retry does not prove that the limit prevented the reset or that the underlying issue is fixed. If it recurs, check laptop vendor driver guidance and investigate the PCIe warning.
 - On the 11:37 clip, Granite, Parakeet, Cohere, and Medium rendered `one build` in the opening where Turbo wrote `one bed`. That single spot check does not establish an overall winner. Earlier CPU-only MOSS excerpts were excluded from all GPU rankings.
 - Timestamped text, per-window JSON, and available VRAM samples are stored locally under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. This report does not contain raw transcripts or change the transcription application.
+
+## 6. Cohere vs. Granite Follow-up
+
+These two English samples are separate from the six-model benchmark. Both models received identical speech windows of at most 24 s, with no glossary. Times include model loading and cached voice detection, not audio extraction.
+
+| Recording | Tested audio | Windows | Granite Q8 | Cohere BF16 |
+| --- | ---: | ---: | ---: | ---: |
+| Chrome update for E2E | 8:38 (full) | 27 | 26.96 s | 38.18 s |
+| User manual automation | 3:00 (opening excerpt) | 11 | 12.13 s | 19.24 s |
+
+- **Cohere advantages:** At 0:00 in the Chrome recording, it wrote `Chrome version` where Granite wrote `conversion`. At 3:18 it wrote `YAML` where Granite wrote `camel`; the screen shows a YAML file filter. On the manual excerpt it wrote `folders` where Granite wrote `followers`, matching what the speaker showed.
+- **Granite advantages:** In the opening Chrome exchange, `ticket in the backlog` fits the discussion better than Cohere's `ticket in the background`. At 0:36 in the manual excerpt, Granite wrote `drive folder` where Cohere wrote `dry folder`; the screen shows Google Drive.
+- **Neither was exact:** At 7:07 in the Chrome recording the screen shows `wdio.conf.ts`; neither transcript spelled `WDIO` correctly. Near 7:30, Cohere's `117.3` is closer to the visible `v1.17.3` release branch than Granite's `170.3`, but neither preserves it exactly. These are screen- and context-supported spot checks, not a human reference transcript or a WER result.
+
+Cohere hit a PyTorch out-of-memory error on the initial longer windows under the available memory budget, with no new GPU driver or PCIe errors. Both models then completed all 38 shared shorter windows on GPU. Cohere used a 4,428 MiB allocator limit on the successful run; this is not a measured VRAM peak. Granite remains the faster default, while Cohere is useful for a second pass on technical details. Check exact versions and identifiers against the source before putting them into documentation or action items.
