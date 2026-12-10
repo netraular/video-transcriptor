@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Local Speech Recognition Benchmark</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --paper: #f8faf8;
+      --ink: #182d29;
+      --muted: #48615b;
+      --rule: #ccd9d3;
+      --accent: #006353;
+      --mint: #e1f1e9;
+      --warn: #854224;
+      --wash: #f9ede4;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--paper); color: var(--ink); font: 16px/1.55 'Segoe UI', sans-serif; }
+    a { color: var(--accent); text-underline-offset: .18em; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    p { margin: 0 0 1rem; }
+    h1, h2, h3 { margin: 0; font-family: Georgia, serif; font-weight: normal; line-height: 1.12; }
+    h1 { font-size: 3rem; }
+    h2 { font-size: 2rem; margin-bottom: .75rem; }
+    h3 { font-size: 1.25rem; margin: 0 0 .55rem; }
+    .wrap { width: min(100% - 2rem, 72rem); margin-inline: auto; }
+    .masthead { background: linear-gradient(100deg, var(--mint), var(--paper) 85%); border-top: 5px solid var(--accent); }
+    .masthead .wrap { padding-block: 1.7rem 1.25rem; }
+    .topline, nav { display: flex; flex-wrap: wrap; align-items: baseline; gap: .45rem 1.15rem; }
+    .topline { justify-content: space-between; margin-bottom: 1rem; }
+    .label { font: 700 .75rem/1.4 Consolas, monospace; text-transform: uppercase; color: var(--muted); }
+    .meta, .note { color: var(--muted); }
+    .meta { margin: .65rem 0 1.2rem; }
+    nav { font-size: .93rem; }
+    .summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-block: 1px solid var(--rule); }
+    .summary > div { padding: 1.1rem 1.25rem; }
+    .summary > div:first-child { background: var(--mint); }
+    .summary > div + div { border-inline-start: 1px solid var(--rule); }
+    .summary strong { display: block; margin-block: .2rem; font-size: 1.12rem; }
+    section { padding-block: 1.6rem; border-bottom: 1px solid var(--rule); scroll-margin-top: 1rem; }
+    .note { max-width: 83ch; font-size: .94rem; }
+    .data { overflow: auto; border-block: 1px solid var(--rule); margin: 1rem 0; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-variant-numeric: tabular-nums; }
+    th, td { padding: .62rem .75rem; vertical-align: top; }
+    thead { background: #edf2ef; font-size: .88rem; }
+    tbody tr + tr { border-top: 1px solid var(--rule); }
+    tbody tr:hover { background: #eef5f0; }
+    .ranks { min-width: 41rem; }
+    .ranks th[scope="row"] { width: 23%; }
+    .ranks td:nth-child(3) { width: 11.5rem; }
+    .matrix { min-width: 45rem; }
+    .matrix td, .matrix thead th:nth-child(n + 3), .num { text-align: right; white-space: nowrap; }
+    .best { color: var(--accent); background: var(--mint); font-weight: 700; }
+    .status { color: var(--warn); background: var(--wash); }
+    .chart { margin: 1rem 0 1.25rem; max-width: 52rem; }
+    .chart figcaption { margin-bottom: .55rem; font-weight: 600; }
+    .chart dl { margin: 0; }
+    .bar-row { display: grid; grid-template-columns: 10.5rem minmax(0, 1fr) 5.5rem; gap: .75rem; align-items: center; padding-block: .28rem; }
+    .bar-row dt, .bar-row dd { margin: 0; }
+    .measure { display: grid; grid-column: 2 / -1; grid-template-columns: minmax(0, 1fr) 5.5rem; gap: .75rem; align-items: center; }
+    meter { width: 100%; height: .8rem; appearance: none; background: #e2ebe5; border: 0; }
+    meter::-webkit-meter-bar { background: #e2ebe5; border: 0; border-radius: 2px; }
+    meter::-webkit-meter-optimum-value { background: #257966; border-radius: 2px; }
+    meter::-moz-meter-bar { background: #257966; border-radius: 2px; }
+    .measure span { text-align: right; font: .9rem Consolas, monospace; }
+    details { margin-top: 1rem; border-top: 1px solid var(--rule); padding-top: .7rem; }
+    summary { cursor: pointer; font-weight: 600; }
+    .incident { border-inline-start: 3px solid var(--warn); padding: .9rem 1rem; background: var(--wash); max-width: 85ch; }
+    .incident p:last-child { margin-bottom: 0; }
+    code { overflow-wrap: anywhere; }
+    footer { padding-block: 1rem 2rem; }
+    @media (max-width: 42rem) {
+      h1 { font-size: 2.15rem; }
+      h2 { font-size: 1.6rem; }
+      .summary { grid-template-columns: 1fr; }
+      .summary > div { padding: .65rem .8rem; }
+      .summary > div + div { border-inline-start: 0; border-top: 1px solid var(--rule); }
+      .local-ranks { min-width: 32rem; table-layout: fixed; }
+      .local-ranks thead th:first-child { width: 3.5rem; }
+      .local-ranks th[scope="row"] { width: 9rem; }
+      .local-ranks td:nth-child(3) { width: 8rem; }
+      .bar-row { grid-template-columns: 7rem minmax(0, 1fr); gap: .5rem; font-size: .88rem; }
+      .measure { grid-column: 2; grid-template-columns: minmax(0, 1fr) 4.75rem; gap: .4rem; }
+      .measure span { font-size: .8rem; }
+    }
+  </style>
+</head>
+<body>
+  <header class="masthead">
+    <div class="wrap">
+      <div class="topline">
+        <span class="label">Benchmark / <time datetime="2026-12-10">December 10, 2026</time></span>
+        <a href="ASR_BENCHMARK.md">Markdown report</a>
+      </div>
+      <h1>Local Speech Recognition Benchmark</h1>
+      <p class="meta">RTX 1000 Ada Laptop GPU &middot; 6,141 MiB VRAM &middot; 6 models &middot; 5 recordings</p>
+      <nav aria-label="Report sections">
+        <a href="#local">Local ranking</a><a href="#published">Published results</a><a href="#speed">Speed</a><a href="#vram">VRAM</a><a href="#method">Method and limits</a>
+      </nav>
+    </div>
+  </header>
+  <main class="wrap">
+    <div class="summary" aria-label="Benchmark highlights">
+      <div><span class="label">Local default</span><strong>Granite Speech 5.0 2B</strong>Completed all five recordings</div>
+      <div><span class="label">Fastest and lightest</span><strong>Parakeet v3</strong>48.30 s on 1h 51m of audio</div>
+      <div><span class="label">Best published English WER</span><strong>Cohere Transcribe 2.0</strong>4.97%; local stability unresolved</div>
+    </div>
+
+    <section id="local" aria-labelledby="local-heading">
+      <h2 id="local-heading">Local Ranking and Releases</h2>
+      <p class="note">Recommendation for English meetings on this laptop, not a measured accuracy ranking. No human reference transcripts were available. Dates are for the upstream models, not the local quantizations.</p>
+      <div class="data" role="region" aria-label="Local ranking and release dates" tabindex="0">
+        <table class="ranks local-ranks" aria-labelledby="local-heading">
+          <thead><tr><th scope="col">Rank</th><th scope="col">Tested model</th><th scope="col">Upstream release</th><th scope="col">What we observed</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><th scope="row">Granite Speech 5.0 2B Q8</th><td><a href="https://huggingface.co/ibm-granite/granite-speech-5.0-2b"><time datetime="2026-10-20">Oct 20, 2026</time></a><br /><small><a href="https://huggingface.co/blog/ibm-granite/granite-speech-5">Announced Oct 21</a></small></td><td>Best practical default. Preserved important caveats in image cleanup and TFS; some proper names were wrong.</td></tr>
+            <tr><td>2</td><th scope="row">Cohere Transcribe 2.0 BF16</th><td><a href="https://huggingface.co/CohereLabs/cohere-transcribe-2.0/commit/77da1ffc0fb0783fa8a297b36c2d7e4e0d26df6d"><time datetime="2026-12-04">Dec 4, 2026</time></a><br /><small><a href="https://cohere.com/blog/transcribe-2">Announced Dec 7</a></small></td><td>Strongest technical terms: <code>ECR</code>, <code>PSKit</code>, <code>HashiCorp</code>, <code>CI pod</code>, <code>EC2</code> and <code>EFS</code>. Completed the long clip; interrupted by a GPU reset on the 11:37 clip.</td></tr>
+            <tr><td>3</td><th scope="row">Parakeet TDT 0.6B v3 Q8</th><td><a href="https://catalog.ngc.nvidia.com/orgs/nim/nvidia/containers/parakeet-0.6b-tdt/-"><time datetime="2025-08-14">Aug 14, 2025</time></a></td><td>Fastest on every shared recording, with the lowest comparable VRAM. Usually preserved decisions; less dependable on names.</td></tr>
+            <tr><td>4</td><th scope="row">Faster-Whisper Large v3 Turbo INT8</th><td><a href="https://github.com/openai/whisper/releases/tag/v20240930"><time datetime="2024-09-30">Sep 30, 2024</time></a></td><td>Practical Whisper upgrade with good TFS terminology. Invented an unrelated URL in one window of the long recording.</td></tr>
+            <tr><td>5 (tie)</td><th scope="row">Qwen3-ASR 1.7B BF16</th><td><a href="https://github.com/QwenLM/Qwen3-ASR#news"><time datetime="2026-01-29">Jan 29, 2026</time></a></td><td>Got <code>HashiCorp</code> and <code>CI pod</code>; missed the opening <code>ECR</code>. No consistent advantage over Granite.</td></tr>
+            <tr><td>5 (tie)</td><th scope="row">Whisper Medium FP16</th><td><a href="https://openai.com/index/whisper/"><time datetime="2022-09-21">Sep 21, 2022</time></a></td><td>Got <code>ECR</code> and the deletion caveat; wrote <code>I do</code> for <code>ADO</code>. No consistent advantage over Granite.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="published" aria-labelledby="published-heading">
+      <h2 id="published-heading">Published Benchmarks</h2>
+      <p class="note">Lower word error rate (WER) is better. The shortlist mixes two evaluations; the Granite figure is not directly comparable and does not measure our Q8 build.</p>
+      <div class="data" role="region" aria-label="Published benchmark shortlist" tabindex="0">
+        <table class="ranks" aria-labelledby="published-heading">
+          <thead><tr><th scope="col">Shortlist</th><th scope="col">Model</th><th scope="col">Mean English WER</th><th scope="col">AMI meeting WER</th><th scope="col">Evaluation</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><th scope="row">Cohere Transcribe 2.0</th><td>4.97%</td><td>6.52%</td><td><a href="https://huggingface.co/CohereLabs/cohere-transcribe-2.0#results">Open ASR snapshot, Dec 4, 2026</a></td></tr>
+            <tr><td>2</td><th scope="row">Granite Speech 5.0 2B</th><td>Not compared</td><td>6.96%</td><td><a href="https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3.5-Transcribe-Technical-Report.pdf">Separate NVIDIA evaluation</a>; <a href="https://huggingface.co/ibm-granite/granite-speech-5.0-2b">IBM lists AMI among its training sources</a></td></tr>
+            <tr><td>3</td><th scope="row">Qwen3-ASR 1.7B</th><td>6.15%</td><td>8.31%</td><td>Same Open ASR snapshot</td></tr>
+            <tr><td>4</td><th scope="row">Parakeet v3</th><td>6.95%</td><td>9.01%</td><td>Same Open ASR snapshot</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Whisper Medium and Faster-Whisper Turbo lack directly comparable entries in this snapshot. Whisper Large v3 and TheStage's TheWhisper Large v3 Turbo are different checkpoints.</p>
+    </section>
+
+    <section id="speed" aria-labelledby="speed-heading">
+      <h2 id="speed-heading">Transcription Speed</h2>
+      <figure class="chart" aria-labelledby="long-clip">
+        <figcaption id="long-clip">Longest recording: 1:50:50 of source audio. Shorter bars are faster.</figcaption>
+        <dl>
+          <div class="bar-row"><dt>Parakeet</dt><dd class="measure"><meter min="0" max="480" value="48.30" aria-label="Parakeet seconds"></meter><span>48.30 s</span></dd></div>
+          <div class="bar-row"><dt>Whisper Turbo</dt><dd class="measure"><meter min="0" max="480" value="141.79" aria-label="Whisper Turbo seconds"></meter><span>141.79 s</span></dd></div>
+          <div class="bar-row"><dt>Granite</dt><dd class="measure"><meter min="0" max="480" value="208.16" aria-label="Granite seconds"></meter><span>208.16 s</span></dd></div>
+          <div class="bar-row"><dt>Cohere</dt><dd class="measure"><meter min="0" max="480" value="248.12" aria-label="Cohere seconds"></meter><span>248.12 s</span></dd></div>
+          <div class="bar-row"><dt>Whisper Medium</dt><dd class="measure"><meter min="0" max="480" value="430.83" aria-label="Whisper Medium seconds"></meter><span>430.83 s</span></dd></div>
+          <div class="bar-row"><dt>Qwen3-ASR</dt><dd class="measure"><meter min="0" max="480" value="452.88" aria-label="Qwen3-ASR seconds"></meter><span>452.88 s</span></dd></div>
+        </dl>
+      </figure>
+      <p class="note">Seconds, ranked on the four recordings completed by every model. Includes speech detection and model loading, excludes audio extraction. Parakeet's time also includes CLI startup and temporary WAV preparation.</p>
+      <div class="data" role="region" aria-label="Run times by model and recording" tabindex="0">
+        <table id="timings" class="matrix" aria-label="Transcription times in seconds">
+          <thead><tr><th scope="col">Rank</th><th scope="col">Model / GPU backend</th><th scope="col">Image cleanup</th><th scope="col">TFS archiving</th><th scope="col">Snagit 08:26</th><th scope="col">Snagit 10:31</th><th scope="col">Snagit 10:43</th></tr></thead>
+          <tbody>
+            <tr><td>1</td><th scope="row">Parakeet v3 Q8, Vulkan</th><td class="best">8.76</td><td class="best">7.84</td><td class="best">48.30</td><td class="best">7.17</td><td class="best">9.20</td></tr>
+            <tr><td>2</td><th scope="row">Faster-Whisper Large v3 Turbo INT8, CUDA</th><td>23.44</td><td>21.24</td><td>141.79</td><td>18.12</td><td>23.31</td></tr>
+            <tr><td>3</td><th scope="row">Granite Speech 5.0 2B Q8, Vulkan</th><td>37.47</td><td>31.67</td><td>208.16</td><td>25.07</td><td>33.68</td></tr>
+            <tr><td>4</td><th scope="row">Cohere Transcribe 2 BF16, CUDA</th><td>40.70</td><td>39.95</td><td>248.12</td><td>37.35</td><td class="status">Interrupted</td></tr>
+            <tr><td>5</td><th scope="row">Whisper Medium FP16, CUDA</th><td>65.92</td><td>54.39</td><td>430.83</td><td>101.86</td><td>Not run</td></tr>
+            <tr><td>6</td><th scope="row">Qwen3-ASR 1.7B BF16, CUDA</th><td>85.92</td><td>67.49</td><td>452.88</td><td>125.34</td><td>Not run</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="vram" aria-labelledby="vram-heading">
+      <h2 id="vram-heading">Peak GPU Memory</h2>
+      <figure class="chart" aria-labelledby="comparable-vram">
+        <figcaption id="comparable-vram">Comparable samples: peak device memory above idle on the 11:37 clip.</figcaption>
+        <dl>
+          <div class="bar-row"><dt>Parakeet</dt><dd class="measure"><meter min="0" max="3600" value="1127" aria-label="Parakeet MiB above idle"></meter><span>1,127 MiB</span></dd></div>
+          <div class="bar-row"><dt>Whisper Turbo</dt><dd class="measure"><meter min="0" max="3600" value="1241" aria-label="Whisper Turbo MiB above idle"></meter><span>1,241 MiB</span></dd></div>
+          <div class="bar-row"><dt>Granite</dt><dd class="measure"><meter min="0" max="3600" value="3334" aria-label="Granite MiB above idle"></meter><span>3,334 MiB</span></dd></div>
+        </dl>
+      </figure>
+      <p class="note">NVIDIA device-wide samples taken every 100 ms, minus median idle usage. Earlier PyTorch figures are reserved allocator memory, not directly comparable to the device-wide samples.</p>
+      <div class="data" role="region" aria-label="VRAM measurements and sampling methods" tabindex="0">
+        <table id="memory" class="ranks" aria-labelledby="vram-heading">
+          <thead><tr><th scope="col">Model</th><th scope="col">Peak above idle</th><th scope="col">Peak device total</th><th scope="col">Earlier PyTorch peak reserved</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Parakeet v3 Q8</th><td>1,127 MiB (1.10 GiB)</td><td>2,083 MiB</td><td>Not applicable</td></tr>
+            <tr><th scope="row">Faster-Whisper Turbo INT8</th><td>1,241 MiB (1.21 GiB)</td><td>2,154 MiB</td><td>Not applicable</td></tr>
+            <tr><th scope="row">Granite Speech 5.0 2B Q8</th><td>3,334 MiB (3.26 GiB)</td><td>4,300 MiB</td><td>Not applicable</td></tr>
+            <tr><th scope="row">Cohere Transcribe 2 BF16</th><td>No valid sample</td><td>No valid sample</td><td>4.39 GiB, 6:12 clip</td></tr>
+            <tr><th scope="row">Whisper Medium FP16</th><td>Not run</td><td>Not run</td><td>4,516 MiB (4.41 GiB), image cleanup without shared VAD</td></tr>
+            <tr><th scope="row">Qwen3-ASR 1.7B BF16</th><td>Not run</td><td>Not run</td><td>4.65 GiB, earlier short-clip runs</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="note">Chunk length, decoder output, other applications and runtime can change memory use. A measured peak is not a guarantee of headroom or stability.</p>
+    </section>
+
+    <section id="method" aria-labelledby="method-heading">
+      <h2 id="method-heading">Method and Limits</h2>
+      <div class="incident">
+        <h3>GPU reset during the 10:43 recording</h3>
+        <p>At about 11:03, Windows logged NVIDIA <code>nvlddmkm</code> events 14 and 153, a corrected PCIe error (<code>WHEA-Logger</code> 17) and <code>LiveKernelEvent</code> 117. These fit a GPU timeout and recovery; they do not establish that Cohere, exhausted VRAM, or hardware was the cause.</p>
+        <p>The Cohere run produced no valid time, transcript, or VRAM peak. Testing was paused before Whisper Medium and Qwen ran on that clip. Earlier Cohere successes do not establish stability. Check the laptop vendor's graphics driver guidance before retrying and investigate recurring PCIe warnings; changing Windows timeout settings is not a fix.</p>
+      </div>
+      <details>
+        <summary>Recording durations and test procedure</summary>
+        <div class="data" role="region" aria-label="Recording durations and speech windows" tabindex="0">
+          <table id="recordings" class="ranks" aria-label="Recording durations and speech windows">
+            <thead><tr><th scope="col">Recording</th><th scope="col">Original audio</th><th scope="col">Audio sent to ASR</th><th scope="col">Windows</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Remove old bad images</th><td>12:27</td><td>11:30</td><td>14</td></tr>
+              <tr><th scope="row">Archiving TFS-Tickets using AI</th><td>13:41</td><td>10:26</td><td>21</td></tr>
+              <tr><th scope="row">Snagit 2026-12-10 08:26:00</th><td>1:50:50</td><td>1:10:46</td><td>168</td></tr>
+              <tr><th scope="row">Snagit 2026-12-10 10:31:14</th><td>6:12</td><td>6:07</td><td>8</td></tr>
+              <tr><th scope="row">Snagit 2026-12-10 10:43:03</th><td>11:37</td><td>10:43</td><td>13</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="note">All ranked models ran inference on Windows using CUDA or Vulkan. Every matched run received the same 16 kHz mono audio windows selected by Silero VAD, with short pauses retained for context. No glossary was used and no recordings were uploaded. The Whisper Medium timings are matched-input reruns, not the original whole-audio pipeline. Earlier CPU-only MOSS excerpts were excluded.</p>
+        <p class="note">On the 11:37 clip, Granite and Parakeet wrote <code>one build</code> where Turbo wrote <code>one bed</code>. That spot check does not establish an overall winner. Transcripts, per-window JSON and VRAM samples remain local under <code>%LOCALAPPDATA%\VideoTranscriptor\model-benchmark</code>.</p>
+      </details>
+    </section>
+  </main>
+  <footer class="wrap"><a href="ASR_BENCHMARK.md">Markdown report</a></footer>
+</body>
+</html>

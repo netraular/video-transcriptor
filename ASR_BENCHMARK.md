@@ -1,6 +1,21 @@
 # Local Speech Recognition Benchmark
 
+[Open the visual HTML report](ASR_BENCHMARK.html).
+
 December 10, 2026. Windows, NVIDIA RTX 1000 Ada Generation Laptop GPU, 6,141 MiB of VRAM. English transcription without a glossary, for meeting summaries, documentation, and action items. All ranked models ran inference on the GPU; no recordings were uploaded.
+
+## Model Release Dates
+
+These dates are for the upstream models, not the quantized builds or runtimes used in the tests.
+
+| Model | Release date | Source |
+| --- | --- | --- |
+| Granite Speech 5.0 2B | 2026-10-20 | [IBM model card](https://huggingface.co/ibm-granite/granite-speech-5.0-2b); [announced October 21](https://huggingface.co/blog/ibm-granite/granite-speech-5) |
+| Cohere Transcribe 2.0 | 2026-12-04 | [Checkpoint with weights](https://huggingface.co/CohereLabs/cohere-transcribe-2.0/commit/77da1ffc0fb0783fa8a297b36c2d7e4e0d26df6d); [announced December 7](https://cohere.com/blog/transcribe-2) |
+| Parakeet TDT 0.6B v3 | 2025-08-14 | [NVIDIA release record](https://catalog.ngc.nvidia.com/orgs/nim/nvidia/containers/parakeet-0.6b-tdt/-) |
+| Whisper Large v3 Turbo | 2024-09-30 | [OpenAI release that introduced Turbo](https://github.com/openai/whisper/releases/tag/v20240930) |
+| Qwen3-ASR 1.7B | 2026-01-29 | [Qwen release notes](https://github.com/QwenLM/Qwen3-ASR#news) |
+| Whisper Medium | 2022-09-21 | [Original OpenAI Whisper release](https://openai.com/index/whisper/) |
 
 ## 1. Local Recommendation
 
