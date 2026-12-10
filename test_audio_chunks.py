@@ -7,7 +7,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 
 from audio_chunks import SAMPLE_RATE, plan_chunks
-from transcribe_cohere import Transcript, stitch_transcript, transcribe
+from transcribe_cohere import DEFAULT_CUDA_BUDGET_MIB, Transcript, stitch_transcript, transcribe
 
 
 class ChunkPlanningTests(unittest.TestCase):
@@ -105,6 +105,36 @@ class CohereDriverTests(unittest.TestCase):
         cuda.set_per_process_memory_fraction.assert_called_once_with(4450 / 6141, device=0)
         self.assertEqual(model.generate.call_count, 2)
         self.assertTrue(all(call.kwargs['return_word_timestamp_logits'] for call in model.generate.call_args_list))
+
+    def test_inference_oom_retries_with_shorter_chunks_at_same_budget(self):
+        class CudaOutOfMemory(RuntimeError):
+            pass
+
+        audio = np.full(40 * SAMPLE_RATE, 0.1, dtype=np.float32)
+        mib = 1024 ** 2
+        cuda = Mock(OutOfMemoryError=CudaOutOfMemory)
+        cuda.mem_get_info.return_value = (5075 * mib, 6141 * mib)
+        torch = SimpleNamespace(cuda=cuda, bfloat16=object())
+        torchaudio = SimpleNamespace(functional=SimpleNamespace(forced_align=object()))
+        model = Mock()
+        model.parameters.return_value = [SimpleNamespace(device=SimpleNamespace(type='cuda'))]
+        transformers = SimpleNamespace(
+            AutoProcessor=Mock(), AutoModelForSpeechSeq2Seq=Mock(from_pretrained=Mock(return_value=model)),
+        )
+
+        with patch.dict('sys.modules', torch=torch, torchaudio=torchaudio, transformers=transformers):
+            with patch('transcribe_cohere.transcribe_chunks', side_effect=[CudaOutOfMemory(), 'recovered']) as run:
+                with redirect_stderr(io.StringIO()):
+                    text = transcribe(audio, 'cached-model', 'en', DEFAULT_CUDA_BUDGET_MIB)
+
+        self.assertEqual(text, 'recovered')
+        first, retry = (list(call.args[1]) for call in run.call_args_list)
+        self.assertEqual(first[0].end, 24 * SAMPLE_RATE)
+        self.assertEqual(retry[0].end, 16 * SAMPLE_RATE)
+        self.assertEqual(retry[-1].keep_end, len(audio))
+        cuda.empty_cache.assert_called_once_with()
+        cuda.set_per_process_memory_fraction.assert_called_once_with(4428 / 6141, device=0)
+        transformers.AutoModelForSpeechSeq2Seq.from_pretrained.assert_called_once()
 
 
 if __name__ == '__main__':

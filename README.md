@@ -103,6 +103,8 @@ python transcribe_cohere.py "input\meeting.mp4" --language en
 
 The command reads cached weights and keeps the recording local. Use `--checkpoint` to point to an existing checkpoint directory. The default output is `output/<name>.cohere.txt`; an existing transcript is not overwritten.
 
-Audio chunks are at most 24 seconds. The splitter looks for a quiet point in the last four seconds; if it cannot find one, it gives the adjacent chunks 1.5 seconds of overlap and joins them using Cohere's word timestamps. If alignment is incomplete, the overlap text is retained rather than discarded. This reduces cut-word errors but does not guarantee a perfect join.
+Audio chunks are at most 24 seconds on the first pass. The splitter looks for a quiet point in the last four seconds; if it cannot find one, it gives the adjacent chunks 1.5 seconds of overlap and joins them using Cohere's word timestamps. If alignment is incomplete, the overlap text is retained rather than discarded. This reduces cut-word errors but does not guarantee a perfect join.
 
-The PyTorch allocator limit is at most 4,550 MiB, reduced when needed to leave at least 350 MiB of reported free memory outside the budget. This is not a total GPU memory cap. If CUDA headroom is too low, close GPU-heavy applications and retry. There is no CPU inference fallback.
+The default PyTorch allocator limit is 4,428 MiB. The `--cuda-budget-mib` option accepts 4,400 to 4,550 MiB, and the command reduces the selected limit if needed to leave 350 MiB of reported free memory outside the budget. This is not a total GPU memory cap. The command requires at least 4,750 MiB free as reported by CUDA before loading the model.
+
+If inference runs out of CUDA memory, the command clears the unused allocator cache and restarts transcription once with chunks of at most 16 seconds. It keeps the same loaded model and memory limit. If the model cannot load or the retry also fails, close GPU-heavy applications and try again. There is no CPU inference fallback.

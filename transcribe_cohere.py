@@ -10,6 +10,9 @@ import numpy as np
 from audio_chunks import SAMPLE_RATE, AudioChunk, plan_chunks
 
 
+DEFAULT_CUDA_BUDGET_MIB = 4428
+
+
 @dataclass(frozen=True)
 class Transcript:
     text: str
@@ -96,7 +99,18 @@ def transcribe(audio, checkpoint, language, requested_budget):
     if any(parameter.device.type != 'cuda' for parameter in model.parameters()):
         raise RuntimeError('Cohere weights must be fully on CUDA.')
 
-    chunks = list(plan_chunks(audio))
+    try:
+        return transcribe_chunks(audio, plan_chunks(audio), model, processor, language)
+    except torch.cuda.OutOfMemoryError:
+        print('CUDA ran out of memory during inference; retrying with 16-second chunks.', file=sys.stderr)
+    torch.cuda.empty_cache()
+    return transcribe_chunks(audio, plan_chunks(audio, max_seconds=16), model, processor, language)
+
+
+def transcribe_chunks(audio, chunks, model, processor, language):
+    import torch
+
+    chunks = list(chunks)
     results = []
     with torch.inference_mode():
         for index, chunk in enumerate(chunks, 1):
@@ -132,7 +146,8 @@ def main():
                         help='Local checkpoint directory or cached model ID')
     parser.add_argument('--output', type=Path, help='Text output path (default: output/<name>.cohere.txt)')
     parser.add_argument('--language', default='en')
-    parser.add_argument('--cuda-budget-mib', type=int, choices=range(4400, 4551), metavar='4400-4550', default=4550)
+    parser.add_argument('--cuda-budget-mib', type=int, choices=range(4400, 4551), metavar='4400-4550',
+                        default=DEFAULT_CUDA_BUDGET_MIB, help='CUDA allocator cap in MiB (default: %(default)s)')
     args = parser.parse_args()
     destination = args.output or Path('output') / f'{args.source.stem}.cohere.txt'
     if not args.source.is_file():

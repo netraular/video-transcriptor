@@ -30,14 +30,16 @@ def quiet_cut(audio, earliest, latest):
     return None
 
 
-def plan_chunks(audio):
+def plan_chunks(audio, *, max_seconds=24):
     """Plan bounded 16 kHz mono chunks and disjoint ranges for their output."""
-    max_samples = 24 * SAMPLE_RATE
+    max_samples = max_seconds * SAMPLE_RATE
     overlap = SAMPLE_RATE * 3 // 2
+    if max_samples <= overlap:
+        raise ValueError('Chunk length must exceed the overlap.')
     start = keep_start = 0
     while len(audio) - start > max_samples:
         limit = start + max_samples
-        pause = quiet_cut(audio, limit - 4 * SAMPLE_RATE, limit)
+        pause = quiet_cut(audio, max(keep_start, limit - 4 * SAMPLE_RATE), limit)
         if pause is not None:
             yield AudioChunk(start, pause, keep_start, pause)
             start = keep_start = pause
