@@ -12,7 +12,7 @@ from tempfile import TemporaryDirectory
 import time
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FOLDER = Path.home() / 'Desktop' / 'Snagit'
 SNAGIT_TIMESTAMP = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}')
 POLL_SECONDS = 5
@@ -138,8 +138,9 @@ def process_recording(source, *, language='en', title_model=None):
         interpreter, environment = cohere_interpreter()
         with TemporaryDirectory(prefix='.cohere-', dir=source.parent) as directory:
             pending = Path(directory) / transcript.name
-            subprocess.run([*interpreter, str(ROOT / 'transcribe_cohere.py'), str(source),
-                            '--output', str(pending), '--language', language], env=environment, check=True)
+            subprocess.run([*interpreter, '-m', 'transcriptor.transcribe_cohere', str(source.resolve()),
+                            '--output', str(pending.resolve()), '--language', language],
+                           cwd=ROOT, env=environment, check=True)
             if signature(source) != stamp:
                 raise RuntimeError('Recording changed during transcription; no transcript was saved')
             if transcript.exists():

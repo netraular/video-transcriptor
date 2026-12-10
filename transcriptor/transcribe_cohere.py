@@ -7,7 +7,7 @@ import sys
 
 import numpy as np
 
-from audio_chunks import SAMPLE_RATE, AudioChunk, plan_chunks
+from .audio_chunks import SAMPLE_RATE, AudioChunk, plan_chunks
 
 
 DEFAULT_CUDA_BUDGET_MIB = 4428

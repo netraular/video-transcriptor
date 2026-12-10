@@ -3,7 +3,8 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 
-from watch_snagit import SETTLE_NS, generate_title, process_recording, ready, snapshot, transcript_path, watch
+from transcriptor import watch_snagit
+from transcriptor.watch_snagit import SETTLE_NS, generate_title, process_recording, ready, snapshot, transcript_path, watch
 
 
 class SnagitWatchTests(unittest.TestCase):
@@ -30,10 +31,10 @@ class SnagitWatchTests(unittest.TestCase):
         growing = {**baseline, new: (10, 20)}
         stable = {**baseline, new: (20, 30)}
         process = Mock(return_value=new)
-        with patch('watch_snagit.snapshot', side_effect=[baseline, growing, stable, stable, stable]), \
-                patch('watch_snagit.signature', return_value=stable[new]), \
-                patch('watch_snagit.time.time_ns', return_value=SETTLE_NS + 100), \
-                patch('watch_snagit.time.sleep', side_effect=[None] * 4 + [KeyboardInterrupt]), \
+        with patch.object(watch_snagit, 'snapshot', side_effect=[baseline, growing, stable, stable, stable]), \
+            patch.object(watch_snagit, 'signature', return_value=stable[new]), \
+            patch.object(watch_snagit.time, 'time_ns', return_value=SETTLE_NS + 100), \
+            patch.object(watch_snagit.time, 'sleep', side_effect=[None] * 4 + [KeyboardInterrupt]), \
                 patch('builtins.print'):
             with self.assertRaises(KeyboardInterrupt):
                 watch(Path('Snagit'), process)
@@ -44,7 +45,7 @@ class SnagitWatchTests(unittest.TestCase):
             video = Path(directory) / 'recording.mp4'
             video.touch()
             transcript_path(video).write_text('Existing transcript', encoding='utf-8')
-            with patch('watch_snagit.subprocess.run') as run, patch('builtins.print'):
+            with patch.object(watch_snagit.subprocess, 'run') as run, patch('builtins.print'):
                 self.assertEqual(process_recording(video), video)
             run.assert_not_called()
 
@@ -57,7 +58,7 @@ class SnagitWatchTests(unittest.TestCase):
                 Path(command[command.index('--output') + 1]).write_text('Pending', encoding='utf-8')
                 video.write_bytes(b'new and longer')
 
-            with patch('watch_snagit.subprocess.run', side_effect=run):
+            with patch.object(watch_snagit.subprocess, 'run', side_effect=run):
                 with self.assertRaisesRegex(RuntimeError, 'Recording changed'):
                     process_recording(video)
             self.assertFalse(transcript_path(video).exists())
@@ -66,7 +67,7 @@ class SnagitWatchTests(unittest.TestCase):
         transcript = Mock()
         transcript.read_text.return_value = 'Recorded discussion about Chrome.'
         result = {'response': '{"title":"Chrome/Browser: rollout?"}'}
-        with patch('watch_snagit.ollama_request', side_effect=[{}, result]) as request:
+        with patch.object(watch_snagit, 'ollama_request', side_effect=[{}, result]) as request:
             self.assertEqual(generate_title(transcript, 'qwen3.5:4b'), 'Chrome Browser rollout')
         route, payload = request.call_args.args
         self.assertEqual(route, '/api/generate')
@@ -78,7 +79,7 @@ class SnagitWatchTests(unittest.TestCase):
             video.write_bytes(b'video')
             modified = video.stat().st_mtime_ns
             transcript_path(video).write_text('Meeting transcript', encoding='utf-8')
-            with patch('watch_snagit.generate_title', return_value='Chrome rollout notes') as title, patch('builtins.print'):
+            with patch.object(watch_snagit, 'generate_title', return_value='Chrome rollout notes') as title, patch('builtins.print'):
                 target = process_recording(video, title_model='local-model')
                 self.assertEqual(process_recording(target, title_model='local-model'), target)
             self.assertEqual(target.name, '2026-12-10_10-43-03 - Chrome rollout notes.mp4')
@@ -96,7 +97,7 @@ class SnagitWatchTests(unittest.TestCase):
             transcript_path(video).write_text('Meeting transcript', encoding='utf-8')
             other = video.with_stem(f'{video.stem} - Chrome rollout notes')
             other.write_bytes(b'other video')
-            with patch('watch_snagit.generate_title', return_value='Chrome rollout notes'), patch('builtins.print'):
+            with patch.object(watch_snagit, 'generate_title', return_value='Chrome rollout notes'), patch('builtins.print'):
                 with self.assertRaisesRegex(RuntimeError, 'already in use'):
                     process_recording(video, title_model='local-model')
             self.assertTrue(video.exists())
@@ -116,7 +117,7 @@ class SnagitWatchTests(unittest.TestCase):
                     raise PermissionError('Video is locked')
                 return rename(source, target)
 
-            with patch('watch_snagit.generate_title', return_value='Chrome rollout'), \
+            with patch.object(watch_snagit, 'generate_title', return_value='Chrome rollout'), \
                     patch.object(Path, 'rename', deny_video_rename), patch('builtins.print'):
                 with self.assertRaisesRegex(PermissionError, 'Video is locked'):
                     process_recording(video, title_model='local-model')

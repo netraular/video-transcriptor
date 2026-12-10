@@ -1,6 +1,8 @@
 # Video Transcriptor
 
-Genera subtitulos `.srt` o texto `.txt` a partir de videos usando la API online de Groq.
+Transcribe video to `.srt` subtitles or `.txt` using Groq, Whisper, or Cohere. Start with `python main.py` for the menu. For unattended Snagit transcription, use `python main.py snagit --watch`.
+
+See the ASR benchmark in [HTML](docs/ASR_BENCHMARK.html) or [Markdown](docs/ASR_BENCHMARK.md).
 
 ## Requisitos
 
@@ -44,7 +46,7 @@ Activa el entorno virtual y ejecuta:
 
 ```powershell
 .\venv\Scripts\Activate.ps1
-python main_online.py
+python main.py online
 ```
 
 Selecciona las opciones en este orden para generar subtitulos:
@@ -83,10 +85,10 @@ Coloca los videos en la carpeta `input` y ejecuta:
 
 ```powershell
 .\venv\Scripts\Activate.ps1
-python main_local.py
+python main.py local
 ```
 
-El script guarda los subtitulos en `output`. El modelo predeterminado es `medium`; puedes cambiarlo editando `MODEL` en `main_local.py`. Las opciones disponibles son `tiny`, `base`, `small`, `medium`, `large`, `large-v2` y `large-v3`.
+El script guarda los subtitulos en `output`. El modelo predeterminado es `medium`; puedes cambiarlo editando `MODEL` en [el modo local](transcriptor/main_local.py). Las opciones disponibles son `tiny`, `base`, `small`, `medium`, `large`, `large-v2` y `large-v3`.
 
 Tambien puedes usar `python main.py` para abrir el menu y elegir entre el modo online y el local.
 
@@ -98,7 +100,7 @@ The separate Cohere command writes a plain-text transcript. It does not change t
 python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
 python -m pip install transformers==5.27.0 accelerate jinja2
 hf download CohereLabs/cohere-transcribe-2.0
-python transcribe_cohere.py "input\meeting.mp4" --language en
+python main.py cohere "input\meeting.mp4" --language en
 ```
 
 The command reads cached weights and keeps the recording local. Use `--checkpoint` to point to an existing checkpoint directory. The default output is `output/<name>.cohere.txt`; an existing transcript is not overwritten.
@@ -116,9 +118,9 @@ Run `python main.py` and choose **3** to transcribe the latest Snagit video or *
 The `.cohere.txt` transcript is saved beside the original recording, and existing transcripts are not overwritten. The launcher uses the project's `.venv-cohere` environment if present, or reuses the existing Windows benchmark runtime and checkpoint under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. Otherwise it uses the current Python environment, which needs the Cohere setup above.
 
 ```powershell
-python watch_snagit.py
-python watch_snagit.py --watch --folder "D:\Recordings"
-python watch_snagit.py --file "$env:USERPROFILE\Desktop\Snagit\2026-12-10_10-43-03.mp4"
+python main.py snagit
+python main.py snagit --watch --folder "D:\Recordings"
+python main.py snagit --file "$env:USERPROFILE\Desktop\Snagit\2026-12-10_10-43-03.mp4"
 ```
 
 Use `--file` to retry a recording that failed or was saved while the watcher was off, and `--language` if the recording is not in English.
@@ -128,10 +130,14 @@ Use `--file` to retry a recording that failed or was saved while the watcher was
 Start Ollama with a local model already installed. To disable Ollama's cloud features, set `$env:OLLAMA_NO_CLOUD = '1'` in the PowerShell where you start `ollama serve`.
 
 ```powershell
-python watch_snagit.py --title-model qwen3.5:4b
-python watch_snagit.py --watch --title-model qwen3.5:4b
+python main.py snagit --title-model qwen3.5:4b
+python main.py snagit --watch --title-model qwen3.5:4b
 ```
 
 To enable titles from menu options **3** and **4**, set `$env:SNAGIT_TITLE_MODEL = 'qwen3.5:4b'` in the PowerShell where you launch `main.py`. Titling sends a transcript excerpt to Ollama at `127.0.0.1:11434`, after Cohere has released its GPU memory. Ollama can use CPU and GPU for titles; transcription stays CUDA-only.
 
 Titling **renames** timestamp-only recordings and their transcripts, for example `2026-12-10_10-43-03 - Grid Testing and Patching.mp4`. It keeps the original date and time, leaves already-titled recordings alone, and retains the transcript if title generation fails. Leave this option off if another application relies on the original video path.
+
+## Tests
+
+Run `python -m unittest discover -s tests` from the repository root.

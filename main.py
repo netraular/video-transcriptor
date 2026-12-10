@@ -2,13 +2,32 @@ from pathlib import Path
 import subprocess
 import sys
 
-def main():
+
+COMMANDS = {"online": "main_online", "local": "main_local", "snagit": "watch_snagit", "cohere": "transcribe_cohere"}
+
+
+def launch(command, *args):
     root = Path(__file__).resolve().parent
+    flags = ["-S"] if sys.flags.no_site else []
+    return subprocess.run([sys.executable, *flags, "-m", f"transcriptor.{COMMANDS[command]}", *args], cwd=root).returncode
+
+
+def main():
+    if len(sys.argv) > 1:
+        command, *args = sys.argv[1:]
+        if command in COMMANDS:
+            return launch(command, *args)
+        help_requested = command in ("-h", "--help")
+        if not help_requested:
+            print(f"Unknown mode: {command}", file=sys.stderr)
+        print(f"Usage: python main.py [{'|'.join(COMMANDS)}] [options]")
+        return 0 if help_requested else 2
+
     modes = {
-        "1": ["main_online.py"],
-        "2": ["main_local.py"],
-        "3": ["watch_snagit.py"],
-        "4": ["watch_snagit.py", "--watch"],
+        "1": ["online"],
+        "2": ["local"],
+        "3": ["snagit"],
+        "4": ["snagit", "--watch"],
     }
     print("=== Video Transcriptor ===\n")
     print("Select transcription mode:")
@@ -22,9 +41,7 @@ def main():
         try:
             choice = input("Enter your choice (1-4): ").strip()
             if choice in modes:
-                script, *args = modes[choice]
-                flags = ["-S"] if sys.flags.no_site else []
-                return subprocess.run([sys.executable, *flags, str(root / script), *args], cwd=root).returncode
+                return launch(*modes[choice])
             print("Invalid choice. Please enter a number from 1 to 4.")
         except (KeyboardInterrupt, EOFError):
             print("\nOperation cancelled by user.")

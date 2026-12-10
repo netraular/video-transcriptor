@@ -6,8 +6,8 @@ from unittest.mock import Mock, patch
 
 import numpy as np
 
-from audio_chunks import SAMPLE_RATE, plan_chunks
-from transcribe_cohere import DEFAULT_CUDA_BUDGET_MIB, Transcript, stitch_transcript, transcribe
+from transcriptor.audio_chunks import SAMPLE_RATE, plan_chunks
+from transcriptor.transcribe_cohere import DEFAULT_CUDA_BUDGET_MIB, Transcript, stitch_transcript, transcribe
 
 
 class ChunkPlanningTests(unittest.TestCase):
@@ -123,7 +123,7 @@ class CohereDriverTests(unittest.TestCase):
         )
 
         with patch.dict('sys.modules', torch=torch, torchaudio=torchaudio, transformers=transformers):
-            with patch('transcribe_cohere.transcribe_chunks', side_effect=[CudaOutOfMemory(), 'recovered']) as run:
+            with patch('transcriptor.transcribe_cohere.transcribe_chunks', side_effect=[CudaOutOfMemory(), 'recovered']) as run:
                 with redirect_stderr(io.StringIO()):
                     text = transcribe(audio, 'cached-model', 'en', DEFAULT_CUDA_BUDGET_MIB)
 
