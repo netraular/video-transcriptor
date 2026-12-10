@@ -108,3 +108,30 @@ Audio chunks are at most 24 seconds on the first pass. The splitter looks for a 
 The default PyTorch allocator limit is 4,428 MiB. The `--cuda-budget-mib` option accepts 4,400 to 4,550 MiB, and the command reduces the selected limit if needed to leave 350 MiB of reported free memory outside the budget. This is not a total GPU memory cap. The command requires at least 4,750 MiB free as reported by CUDA before loading the model.
 
 If inference runs out of CUDA memory, the command clears the unused allocator cache and restarts transcription once with chunks of at most 16 seconds. It keeps the same loaded model and memory limit. If the model cannot load or the retry also fails, close GPU-heavy applications and try again. There is no CPU inference fallback.
+
+## Snagit Recordings
+
+Run `python main.py` and choose **3** to transcribe the latest Snagit video or **4** to watch for new ones. The default folder is `%USERPROFILE%\Desktop\Snagit`. Only `.mp4` files are processed; screenshots are ignored. The watcher skips recordings already present when it starts and waits for new files to stop changing before processing them. Press `Ctrl+C` to stop watching.
+
+The `.cohere.txt` transcript is saved beside the original recording, and existing transcripts are not overwritten. The launcher uses the project's `.venv-cohere` environment if present, or reuses the existing Windows benchmark runtime and checkpoint under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. Otherwise it uses the current Python environment, which needs the Cohere setup above.
+
+```powershell
+python watch_snagit.py
+python watch_snagit.py --watch --folder "D:\Recordings"
+python watch_snagit.py --file "$env:USERPROFILE\Desktop\Snagit\2026-12-10_10-43-03.mp4"
+```
+
+Use `--file` to retry a recording that failed or was saved while the watcher was off, and `--language` if the recording is not in English.
+
+### Optional Local Titles
+
+Start Ollama with a local model already installed. To disable Ollama's cloud features, set `$env:OLLAMA_NO_CLOUD = '1'` in the PowerShell where you start `ollama serve`.
+
+```powershell
+python watch_snagit.py --title-model qwen3.5:4b
+python watch_snagit.py --watch --title-model qwen3.5:4b
+```
+
+To enable titles from menu options **3** and **4**, set `$env:SNAGIT_TITLE_MODEL = 'qwen3.5:4b'` in the PowerShell where you launch `main.py`. Titling sends a transcript excerpt to Ollama at `127.0.0.1:11434`, after Cohere has released its GPU memory. Ollama can use CPU and GPU for titles; transcription stays CUDA-only.
+
+Titling **renames** timestamp-only recordings and their transcripts, for example `2026-12-10_10-43-03 - Grid Testing and Patching.mp4`. It keeps the original date and time, leaves already-titled recordings alone, and retains the transcript if title generation fails. Leave this option off if another application relies on the original video path.
