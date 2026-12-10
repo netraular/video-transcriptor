@@ -89,3 +89,20 @@ python main_local.py
 El script guarda los subtitulos en `output`. El modelo predeterminado es `medium`; puedes cambiarlo editando `MODEL` en `main_local.py`. Las opciones disponibles son `tiny`, `base`, `small`, `medium`, `large`, `large-v2` y `large-v3`.
 
 Tambien puedes usar `python main.py` para abrir el menu y elegir entre el modo online y el local.
+
+## Optional: Cohere on NVIDIA CUDA
+
+The separate Cohere command writes a plain-text transcript. It does not change the existing Whisper or Groq modes. Use FFmpeg on `PATH` and a separate Python 3.12 environment with matching CUDA builds of PyTorch and TorchAudio. The benchmark used these CUDA 12.4 builds:
+
+```powershell
+python -m pip install torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+python -m pip install transformers==5.27.0 accelerate jinja2
+hf download CohereLabs/cohere-transcribe-2.0
+python transcribe_cohere.py "input\meeting.mp4" --language en
+```
+
+The command reads cached weights and keeps the recording local. Use `--checkpoint` to point to an existing checkpoint directory. The default output is `output/<name>.cohere.txt`; an existing transcript is not overwritten.
+
+Audio chunks are at most 24 seconds. The splitter looks for a quiet point in the last four seconds; if it cannot find one, it gives the adjacent chunks 1.5 seconds of overlap and joins them using Cohere's word timestamps. If alignment is incomplete, the overlap text is retained rather than discarded. This reduces cut-word errors but does not guarantee a perfect join.
+
+The PyTorch allocator limit is at most 4,550 MiB, reduced when needed to leave at least 350 MiB of reported free memory outside the budget. This is not a total GPU memory cap. If CUDA headroom is too low, close GPU-heavy applications and retry. There is no CPU inference fallback.
