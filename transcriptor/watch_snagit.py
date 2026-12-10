@@ -5,11 +5,14 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import time
+
+from .snagit_startup import setup_startup
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -17,6 +20,7 @@ DEFAULT_FOLDER = Path.home() / 'Desktop' / 'Snagit'
 SNAGIT_TIMESTAMP = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-9]{2}')
 POLL_SECONDS = 5
 SETTLE_NS = 10 * 10 ** 9
+RETRY_SECONDS = 300
 
 
 def signature(source):
@@ -27,7 +31,7 @@ def signature(source):
     except FileNotFoundError:
         return None
     if stat.S_ISREG(info.st_mode):
-        return info.st_size, info.st_mtime_ns
+        return info.st_size, info.st_mtime_ns, getattr(info, 'st_birthtime_ns', info.st_ctime_ns)
     return None
 
 
@@ -40,7 +44,7 @@ def ready(stamp, previous, now_ns):
 
 
 def transcript_path(source):
-    return source.with_suffix('.cohere.txt')
+    return source.parent / 'Transcripts' / source.with_suffix('.cohere.txt').name
 
 
 def cohere_interpreter():
@@ -135,12 +139,17 @@ def process_recording(source, *, language='en', title_model=None):
         if transcript.stat().st_mtime_ns < stamp[1]:
             raise RuntimeError(f'Existing transcript is older than the recording; move it aside to regenerate: {transcript}')
     else:
-        interpreter, environment = cohere_interpreter()
-        with TemporaryDirectory(prefix='.cohere-', dir=source.parent) as directory:
+        transcript.parent.mkdir(exist_ok=True)
+        legacy = source.with_suffix('.cohere.txt')
+        with TemporaryDirectory(prefix='.cohere-', dir=transcript.parent) as directory:
             pending = Path(directory) / transcript.name
-            subprocess.run([*interpreter, '-m', 'transcriptor.transcribe_cohere', str(source.resolve()),
-                            '--output', str(pending.resolve()), '--language', language],
-                           cwd=ROOT, env=environment, check=True)
+            if legacy.is_file() and legacy.stat().st_mtime_ns >= stamp[1]:
+                shutil.copyfile(legacy, pending)
+            else:
+                interpreter, environment = cohere_interpreter()
+                subprocess.run([*interpreter, '-m', 'transcriptor.transcribe_cohere', str(source.resolve()),
+                                '--output', str(pending.resolve()), '--language', language],
+                               cwd=ROOT, env=environment, check=True)
             if signature(source) != stamp:
                 raise RuntimeError('Recording changed during transcription; no transcript was saved')
             if transcript.exists():
@@ -156,27 +165,39 @@ def process_recording(source, *, language='en', title_model=None):
     return source
 
 
-def watch(folder, process):
-    handled = snapshot(folder)
-    previous = handled
+def watch(folder, process, *, since_ns=None):
+    previous = snapshot(folder)
+    handled = previous if since_ns is None else {
+        source: stamp for source, stamp in previous.items() if max(stamp[1:]) < since_ns
+    }
+    failures = {}
     print(f'Watching {folder} for new or changed videos. Press Ctrl+C to stop.', flush=True)
     while True:
         time.sleep(POLL_SECONDS)
         current = snapshot(folder)
         handled = {source: stamp for source, stamp in handled.items() if source in current}
+        failures = {source: failure for source, failure in failures.items() if current.get(source) == failure[0]}
         now = time.time_ns()
         for source, stamp in sorted(current.items(), key=lambda item: item[1][1]):
             if stamp == handled.get(source) or not ready(stamp, previous.get(source), now):
                 continue
             if stamp != signature(source):
                 continue
-            handled[source] = stamp
+            failure = failures.get(source)
+            if failure and time.monotonic() < failure[1]:
+                continue
             try:
                 result = process(source)
-                if result != source:
-                    handled[result] = stamp
+                handled[source] = handled[result] = stamp
+                failures.pop(source, None)
             except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-                print(f'{source.name}: {error}. Retry with --file.', file=sys.stderr, flush=True)
+                if since_ns is None:
+                    handled[source] = stamp
+                    retry_message = 'Retry with --file.'
+                else:
+                    failures[source] = stamp, time.monotonic() + RETRY_SECONDS
+                    retry_message = 'Retrying in 5 minutes.'
+                print(f'{source.name}: {error}. {retry_message}', file=sys.stderr, flush=True)
         previous = current
 
 
@@ -189,14 +210,20 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='Watch for new or changed recordings')
     mode.add_argument('--file', type=Path, help='Transcribe a specific recording instead of the latest')
+    mode.add_argument('--install-startup', action='store_true', help='Start a Windows background watcher now and at sign-in')
+    mode.add_argument('--remove-startup', action='store_true', help='Stop and remove the Windows background watcher')
+    parser.add_argument('--since-ns', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
     def process(source):
-        return process_recording(source, language=args.language, title_model=args.title_model)
+        return process_recording(source, language=args.language,
+                     title_model=args.title_model if args.since_ns is None else None)
 
     try:
-        if args.watch:
-            watch(args.folder, process)
+        if args.install_startup or args.remove_startup:
+            setup_startup(args.folder, args.language, remove=args.remove_startup)
+        elif args.watch:
+            watch(args.folder, process, since_ns=args.since_ns)
         else:
             source = args.file
             if source is None:

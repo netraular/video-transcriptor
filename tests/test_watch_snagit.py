@@ -4,10 +4,16 @@ import unittest
 from unittest.mock import Mock, patch
 
 from transcriptor import watch_snagit
-from transcriptor.watch_snagit import SETTLE_NS, generate_title, process_recording, ready, snapshot, transcript_path, watch
+from transcriptor.watch_snagit import RETRY_SECONDS, SETTLE_NS, generate_title, process_recording, ready, snapshot, transcript_path, watch
 
 
 class SnagitWatchTests(unittest.TestCase):
+    def write_transcript(self, video, text='Meeting transcript'):
+        transcript = transcript_path(video)
+        transcript.parent.mkdir(exist_ok=True)
+        transcript.write_text(text, encoding='utf-8')
+        return transcript
+
     def test_only_video_files_are_seen(self):
         with TemporaryDirectory() as directory:
             folder = Path(directory)
@@ -40,14 +46,42 @@ class SnagitWatchTests(unittest.TestCase):
                 watch(Path('Snagit'), process)
         process.assert_called_once_with(new)
 
+    def test_automatic_watch_catches_up_and_retries_after_a_cooldown(self):
+        old = Path('old.mp4')
+        copied_while_away = Path('copied.mp4')
+        files = {old: (10, 10, 10), copied_while_away: (20, 10, 30)}
+        process = Mock(side_effect=[RuntimeError('GPU busy'), copied_while_away])
+        with patch.object(watch_snagit, 'snapshot', return_value=files), \
+                patch.object(watch_snagit, 'signature', return_value=files[copied_while_away]), \
+                patch.object(watch_snagit.time, 'time_ns', return_value=SETTLE_NS + 100), \
+                patch.object(watch_snagit.time, 'monotonic', side_effect=[0, RETRY_SECONDS - 1, RETRY_SECONDS]), \
+                patch.object(watch_snagit.time, 'sleep', side_effect=[None] * 4 + [KeyboardInterrupt]), \
+                patch('builtins.print'):
+            with self.assertRaises(KeyboardInterrupt):
+                watch(Path('Snagit'), process, since_ns=20)
+        self.assertEqual([call.args[0] for call in process.call_args_list], [copied_while_away, copied_while_away])
+
     def test_existing_transcript_does_not_run_cohere_again(self):
         with TemporaryDirectory() as directory:
             video = Path(directory) / 'recording.mp4'
             video.touch()
-            transcript_path(video).write_text('Existing transcript', encoding='utf-8')
+            self.write_transcript(video, 'Existing transcript')
             with patch.object(watch_snagit.subprocess, 'run') as run, patch('builtins.print'):
                 self.assertEqual(process_recording(video), video)
             run.assert_not_called()
+
+    def test_legacy_transcript_is_copied_to_subfolder_without_transcribing(self):
+        with TemporaryDirectory() as directory:
+            video = Path(directory) / 'recording.mp4'
+            video.touch()
+            legacy = video.with_suffix('.cohere.txt')
+            legacy.write_text('Existing transcript', encoding='utf-8')
+            with patch.object(watch_snagit.subprocess, 'run') as run, patch('builtins.print'):
+                self.assertEqual(process_recording(video), video)
+            run.assert_not_called()
+            saved = video.parent / 'Transcripts' / 'recording.cohere.txt'
+            self.assertEqual(saved.read_text(encoding='utf-8'), 'Existing transcript')
+            self.assertTrue(legacy.is_file())
 
     def test_recording_changed_during_transcription_does_not_publish_result(self):
         with TemporaryDirectory() as directory:
@@ -78,7 +112,7 @@ class SnagitWatchTests(unittest.TestCase):
             video = Path(directory) / '2026-12-10_10-43-03.mp4'
             video.write_bytes(b'video')
             modified = video.stat().st_mtime_ns
-            transcript_path(video).write_text('Meeting transcript', encoding='utf-8')
+            self.write_transcript(video)
             with patch.object(watch_snagit, 'generate_title', return_value='Chrome rollout notes') as title, patch('builtins.print'):
                 target = process_recording(video, title_model='local-model')
                 self.assertEqual(process_recording(target, title_model='local-model'), target)
@@ -94,7 +128,7 @@ class SnagitWatchTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             video = Path(directory) / '2026-12-10_10-43-03.mp4'
             video.touch()
-            transcript_path(video).write_text('Meeting transcript', encoding='utf-8')
+            self.write_transcript(video)
             other = video.with_stem(f'{video.stem} - Chrome rollout notes')
             other.write_bytes(b'other video')
             with patch.object(watch_snagit, 'generate_title', return_value='Chrome rollout notes'), patch('builtins.print'):
@@ -108,8 +142,7 @@ class SnagitWatchTests(unittest.TestCase):
         with TemporaryDirectory() as directory:
             video = Path(directory) / '2026-12-10_10-43-03.mp4'
             video.touch()
-            transcript = transcript_path(video)
-            transcript.write_text('Meeting transcript', encoding='utf-8')
+            transcript = self.write_transcript(video)
             rename = Path.rename
 
             def deny_video_rename(source, target):
@@ -121,7 +154,8 @@ class SnagitWatchTests(unittest.TestCase):
                     patch.object(Path, 'rename', deny_video_rename), patch('builtins.print'):
                 with self.assertRaisesRegex(PermissionError, 'Video is locked'):
                     process_recording(video, title_model='local-model')
-            self.assertCountEqual(video.parent.iterdir(), [video, transcript])
+            self.assertCountEqual(video.parent.iterdir(), [video, transcript.parent])
+            self.assertEqual(list(transcript.parent.iterdir()), [transcript])
 
 
 if __name__ == '__main__':
