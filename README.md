@@ -119,7 +119,9 @@ On Windows, start a background watcher now and at every sign-in:
 .\venv\Scripts\python.exe main.py snagit --install-startup
 ```
 
-The default folder is `%USERPROFILE%\Desktop\Snagit`. The task ignores screenshots and recordings already present at setup, waits for new `.mp4` files to stop changing, and retries failures after five minutes. At sign-in it also checks recordings created or updated since setup. It does not move or rename the originals. New `.cohere.txt` files go into the `Transcripts` subfolder; existing transcripts are not overwritten. Logs go to `%LOCALAPPDATA%\VideoTranscriptor\snagit-watcher.log`. To stop it and remove the sign-in task, run `python main.py snagit --remove-startup`.
+The default folder is `%USERPROFILE%\Desktop\Snagit`. The scheduled task waits for captures to stop changing, then moves `.mp4` files to `Videos` and `.snagx` files to `Screenshots` without changing filenames or overwriting existing files. Transcripts are stored in `Videos\Transcripts`. Matching transcripts from the old top-level `Transcripts` folder are moved there as well.
+
+Recordings that were already present at setup are organized but not transcribed again automatically. The task catches up on recordings created or updated since setup, and retries failures after five minutes. Logs go to `%LOCALAPPDATA%\VideoTranscriptor\snagit-watcher.log`. To stop it and remove the sign-in task, run `python main.py snagit --remove-startup`.
 
 For manual use, run `python main.py` and choose **3** for the latest video or **4** to watch for new videos until `Ctrl+C`. The launcher uses the project's `.venv-cohere` environment if present, or reuses the existing Windows benchmark runtime and checkpoint under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. Otherwise it uses the current Python environment, which needs the Cohere setup above.
 

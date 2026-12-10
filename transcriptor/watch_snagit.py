@@ -21,10 +21,11 @@ SNAGIT_TIMESTAMP = re.compile(r'[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-9]{2}-[0-9]{2}-[0-
 POLL_SECONDS = 5
 SETTLE_NS = 10 * 10 ** 9
 RETRY_SECONDS = 300
+CAPTURE_FOLDERS = {'.mp4': 'Videos', '.snagx': 'Screenshots'}
 
 
 def signature(source):
-    if source.suffix.lower() != '.mp4':
+    if source.suffix.lower() not in CAPTURE_FOLDERS or source.is_symlink():
         return None
     try:
         info = source.stat()
@@ -35,16 +36,52 @@ def signature(source):
     return None
 
 
-def snapshot(folder):
-    return {source: stamp for source in folder.iterdir() if (stamp := signature(source)) is not None}
+def snapshot(folder, *, screenshots=False):
+    return {source: stamp for source in folder.iterdir()
+            if (screenshots or source.suffix.lower() == '.mp4') and (stamp := signature(source)) is not None}
+
+
+def redirected(folder):
+    return folder.is_symlink() or (hasattr(folder, 'is_junction') and folder.is_junction())
+
+
+def capture_snapshot(folder):
+    files = snapshot(folder, screenshots=True)
+    videos = folder / CAPTURE_FOLDERS['.mp4']
+    if videos.is_dir() and not redirected(videos):
+        files.update(snapshot(videos))
+    return files
+
+
+def move_file(source, target):
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if redirected(target.parent) or target.exists() or target.is_symlink():
+        raise FileExistsError(f'Cannot move to {target}; original left in place')
+    source.rename(target)
+
+
+def move_capture(source):
+    target = source.parent / CAPTURE_FOLDERS[source.suffix.lower()] / source.name
+    move_file(source, target)
+    print(f'Moved: {target}', flush=True)
+    return target
 
 
 def ready(stamp, previous, now_ns):
     return stamp is not None and stamp == previous and stamp[0] > 0 and now_ns - stamp[1] >= SETTLE_NS
 
 
+def snagit_folder(source):
+    parent = source.parent
+    return parent.parent if parent.name.casefold() == CAPTURE_FOLDERS['.mp4'].casefold() else parent
+
+
 def transcript_path(source):
-    return source.parent / 'Transcripts' / source.with_suffix('.cohere.txt').name
+    return snagit_folder(source) / CAPTURE_FOLDERS['.mp4'] / 'Transcripts' / source.with_suffix('.cohere.txt').name
+
+
+def old_transcript_path(source):
+    return snagit_folder(source) / 'Transcripts' / source.with_suffix('.cohere.txt').name
 
 
 def cohere_interpreter():
@@ -133,17 +170,19 @@ def add_title(source, transcript, stamp, model):
 def process_recording(source, *, language='en', title_model=None):
     transcript = transcript_path(source)
     stamp = signature(source)
-    if stamp is None:
+    if stamp is None or source.suffix.lower() != '.mp4':
         raise RuntimeError(f'Recording is unavailable: {source}')
     if transcript.is_file():
         if transcript.stat().st_mtime_ns < stamp[1]:
             raise RuntimeError(f'Existing transcript is older than the recording; move it aside to regenerate: {transcript}')
     else:
-        transcript.parent.mkdir(exist_ok=True)
-        legacy = source.with_suffix('.cohere.txt')
+        transcript.parent.mkdir(parents=True, exist_ok=True)
+        legacy = next((path for path in (old_transcript_path(source), source.with_suffix('.cohere.txt'),
+                        snagit_folder(source) / transcript.name)
+                   if path.is_file() and path.stat().st_mtime_ns >= stamp[1]), None)
         with TemporaryDirectory(prefix='.cohere-', dir=transcript.parent) as directory:
             pending = Path(directory) / transcript.name
-            if legacy.is_file() and legacy.stat().st_mtime_ns >= stamp[1]:
+            if legacy is not None:
                 shutil.copyfile(legacy, pending)
             else:
                 interpreter, environment = cohere_interpreter()
@@ -165,8 +204,9 @@ def process_recording(source, *, language='en', title_model=None):
     return source
 
 
-def watch(folder, process, *, since_ns=None):
-    previous = snapshot(folder)
+def watch(folder, process, *, since_ns=None, organize=False):
+    scan = capture_snapshot if organize else snapshot
+    previous = scan(folder)
     handled = previous if since_ns is None else {
         source: stamp for source, stamp in previous.items() if max(stamp[1:]) < since_ns
     }
@@ -174,12 +214,17 @@ def watch(folder, process, *, since_ns=None):
     print(f'Watching {folder} for new or changed videos. Press Ctrl+C to stop.', flush=True)
     while True:
         time.sleep(POLL_SECONDS)
-        current = snapshot(folder)
+        current = scan(folder)
         handled = {source: stamp for source, stamp in handled.items() if source in current}
         failures = {source: failure for source, failure in failures.items() if current.get(source) == failure[0]}
         now = time.time_ns()
-        for source, stamp in sorted(current.items(), key=lambda item: item[1][1]):
-            if stamp == handled.get(source) or not ready(stamp, previous.get(source), now):
+        captures = sorted(current.items(), key=lambda item: (item[0].suffix.lower() == '.mp4', item[1][1]))
+        for source, stamp in captures:
+            video = source.suffix.lower() == '.mp4'
+            done = stamp == handled.get(source)
+            needs_move = organize and source.parent == folder
+            needs_migration = organize and video and old_transcript_path(source).is_file() and not transcript_path(source).exists()
+            if (done and not (needs_move or needs_migration)) or not ready(stamp, previous.get(source), now):
                 continue
             if stamp != signature(source):
                 continue
@@ -187,7 +232,16 @@ def watch(folder, process, *, since_ns=None):
             if failure and time.monotonic() < failure[1]:
                 continue
             try:
-                result = process(source)
+                if needs_move:
+                    source = move_capture(source)
+                    stamp = signature(source)
+                    if stamp is None:
+                        raise RuntimeError('Moved capture is not available')
+                    if done:
+                        handled[source] = stamp
+                if needs_migration:
+                    move_file(old_transcript_path(source), transcript_path(source))
+                result = process(source) if video and not done else source
                 handled[source] = handled[result] = stamp
                 failures.pop(source, None)
             except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
@@ -223,16 +277,17 @@ def main():
         if args.install_startup or args.remove_startup:
             setup_startup(args.folder, args.language, remove=args.remove_startup)
         elif args.watch:
-            watch(args.folder, process, since_ns=args.since_ns)
+            watch(args.folder, process, since_ns=args.since_ns, organize=args.since_ns is not None)
         else:
             source = args.file
             if source is None:
-                files = snapshot(args.folder)
+                files = {path: stamp for path, stamp in capture_snapshot(args.folder).items()
+                         if path.suffix.lower() == '.mp4'}
                 if not files:
                     raise RuntimeError(f'No video files in {args.folder}')
                 source = max(files, key=lambda path: files[path][1])
             stamp = signature(source)
-            if stamp is None:
+            if stamp is None or source.suffix.lower() != '.mp4':
                 raise RuntimeError(f'Not a supported video file: {source}')
             time.sleep(POLL_SECONDS)
             if not ready(signature(source), stamp, time.time_ns()):

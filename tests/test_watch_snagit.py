@@ -1,5 +1,7 @@
+import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
+import time
 import unittest
 from unittest.mock import Mock, patch
 
@@ -10,7 +12,7 @@ from transcriptor.watch_snagit import RETRY_SECONDS, SETTLE_NS, generate_title, 
 class SnagitWatchTests(unittest.TestCase):
     def write_transcript(self, video, text='Meeting transcript'):
         transcript = transcript_path(video)
-        transcript.parent.mkdir(exist_ok=True)
+        transcript.parent.mkdir(parents=True, exist_ok=True)
         transcript.write_text(text, encoding='utf-8')
         return transcript
 
@@ -61,6 +63,52 @@ class SnagitWatchTests(unittest.TestCase):
                 watch(Path('Snagit'), process, since_ns=20)
         self.assertEqual([call.args[0] for call in process.call_args_list], [copied_while_away, copied_while_away])
 
+    def test_automatic_watch_sorts_captures_and_moves_completed_transcripts(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            old = folder / 'old.mp4'
+            old.write_bytes(b'old video')
+            screenshot = folder / 'capture.SNAGX'
+            screenshot.write_bytes(b'screenshot')
+            legacy = folder / 'Transcripts' / 'old.cohere.txt'
+            legacy.parent.mkdir()
+            legacy.write_text('Completed transcript', encoding='utf-8')
+            cutoff = time.time_ns() + 10 ** 9
+            new = folder / 'new.mp4'
+            new.write_bytes(b'new video')
+            os.utime(new, ns=(cutoff + 1, cutoff + 1))
+            moved = folder / 'Videos' / new.name
+
+            with patch.object(watch_snagit.time, 'time_ns', return_value=cutoff + SETTLE_NS + 100), \
+                    patch.object(watch_snagit.time, 'sleep', side_effect=[None, None, KeyboardInterrupt]), \
+                    patch('builtins.print'):
+                process = Mock(return_value=moved)
+                with self.assertRaises(KeyboardInterrupt):
+                    watch(folder, process, since_ns=cutoff, organize=True)
+
+            process.assert_called_once_with(moved)
+            self.assertEqual(moved.read_bytes(), b'new video')
+            self.assertEqual((folder / 'Videos' / old.name).read_bytes(), b'old video')
+            self.assertEqual((folder / 'Screenshots' / screenshot.name).read_bytes(), b'screenshot')
+            self.assertFalse(old.exists() or new.exists() or screenshot.exists() or legacy.exists())
+            saved = folder / 'Videos' / 'Transcripts' / legacy.name
+            self.assertEqual(saved.read_text(encoding='utf-8'), 'Completed transcript')
+
+    def test_capture_collision_leaves_both_files_intact(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            video = folder / 'recording.mp4'
+            video.write_bytes(b'new recording')
+            target = folder / 'Videos' / video.name
+            target.parent.mkdir()
+            target.write_bytes(b'original recording')
+
+            with self.assertRaises(FileExistsError):
+                watch_snagit.move_capture(video)
+
+            self.assertEqual(video.read_bytes(), b'new recording')
+            self.assertEqual(target.read_bytes(), b'original recording')
+
     def test_existing_transcript_does_not_run_cohere_again(self):
         with TemporaryDirectory() as directory:
             video = Path(directory) / 'recording.mp4'
@@ -79,7 +127,7 @@ class SnagitWatchTests(unittest.TestCase):
             with patch.object(watch_snagit.subprocess, 'run') as run, patch('builtins.print'):
                 self.assertEqual(process_recording(video), video)
             run.assert_not_called()
-            saved = video.parent / 'Transcripts' / 'recording.cohere.txt'
+            saved = video.parent / 'Videos' / 'Transcripts' / 'recording.cohere.txt'
             self.assertEqual(saved.read_text(encoding='utf-8'), 'Existing transcript')
             self.assertTrue(legacy.is_file())
 
@@ -154,7 +202,7 @@ class SnagitWatchTests(unittest.TestCase):
                     patch.object(Path, 'rename', deny_video_rename), patch('builtins.print'):
                 with self.assertRaisesRegex(PermissionError, 'Video is locked'):
                     process_recording(video, title_model='local-model')
-            self.assertCountEqual(video.parent.iterdir(), [video, transcript.parent])
+            self.assertCountEqual(video.parent.iterdir(), [video, transcript.parent.parent])
             self.assertEqual(list(transcript.parent.iterdir()), [transcript])
 
 
