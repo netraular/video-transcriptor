@@ -1,5 +1,6 @@
 import os
 from pathlib import Path
+from subprocess import CalledProcessError
 from tempfile import TemporaryDirectory
 import time
 import unittest
@@ -108,6 +109,53 @@ class SnagitWatchTests(unittest.TestCase):
 
             self.assertEqual(video.read_bytes(), b'new recording')
             self.assertEqual(target.read_bytes(), b'original recording')
+
+    def test_restart_recovers_old_backlog_and_ignores_partial_output(self):
+        with TemporaryDirectory() as directory:
+            folder = Path(directory)
+            (folder / watch_snagit.BACKFILL_MARKER).touch()
+            videos = folder / 'Videos'
+            videos.mkdir()
+            complete = videos / 'complete.mp4'
+            interrupted = videos / 'interrupted.mp4'
+            complete.write_bytes(b'old video')
+            interrupted.write_bytes(b'old video')
+            existing = self.write_transcript(complete, 'Completed before shutdown')
+            destination = self.write_transcript(interrupted, '')
+            orphan = destination.parent / '.cohere-interrupted' / destination.name
+            orphan.parent.mkdir()
+            orphan.write_text('Incomplete output from before shutdown', encoding='utf-8')
+            cutoff = time.time_ns() + 10 ** 9
+
+            def transcribe(command, **kwargs):
+                self.assertIn(str(interrupted), command)
+                Path(command[command.index('--output') + 1]).write_text('Fresh complete transcript', encoding='utf-8')
+
+            with patch.object(watch_snagit.time, 'time_ns', return_value=cutoff + SETTLE_NS + 100), \
+                    patch.object(watch_snagit.time, 'sleep', side_effect=[None, KeyboardInterrupt]), \
+                    patch.object(watch_snagit.subprocess, 'run', side_effect=transcribe) as run, \
+                    patch('builtins.print'):
+                with self.assertRaises(KeyboardInterrupt):
+                    watch(folder, process_recording, since_ns=cutoff, organize=True)
+
+            run.assert_called_once()
+            self.assertEqual(existing.read_text(encoding='utf-8'), 'Completed before shutdown')
+            self.assertEqual(destination.read_text(encoding='utf-8'), 'Fresh complete transcript')
+
+    def test_failed_transcription_never_publishes_partial_text(self):
+        with TemporaryDirectory() as directory:
+            video = Path(directory) / 'recording.mp4'
+            video.write_bytes(b'video')
+
+            def interrupted(command, **kwargs):
+                Path(command[command.index('--output') + 1]).write_text('Partial text', encoding='utf-8')
+                raise CalledProcessError(1, command)
+
+            with patch.object(watch_snagit.subprocess, 'run', side_effect=interrupted):
+                with self.assertRaises(CalledProcessError):
+                    process_recording(video)
+
+            self.assertFalse(transcript_path(video).exists())
 
     def test_existing_transcript_does_not_run_cohere_again(self):
         with TemporaryDirectory() as directory:

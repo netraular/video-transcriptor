@@ -22,6 +22,7 @@ POLL_SECONDS = 5
 SETTLE_NS = 10 * 10 ** 9
 RETRY_SECONDS = 300
 CAPTURE_FOLDERS = {'.mp4': 'Videos', '.snagx': 'Screenshots'}
+BACKFILL_MARKER = '.cohere-include-existing'
 
 
 def signature(source):
@@ -82,6 +83,13 @@ def transcript_path(source):
 
 def old_transcript_path(source):
     return snagit_folder(source) / 'Transcripts' / source.with_suffix('.cohere.txt').name
+
+
+def has_transcript(path):
+    try:
+        return path.is_file() and bool(path.read_text(encoding='utf-8').strip())
+    except (FileNotFoundError, UnicodeDecodeError):
+        return False
 
 
 def cohere_interpreter():
@@ -172,14 +180,14 @@ def process_recording(source, *, language='en', title_model=None):
     stamp = signature(source)
     if stamp is None or source.suffix.lower() != '.mp4':
         raise RuntimeError(f'Recording is unavailable: {source}')
-    if transcript.is_file():
+    if has_transcript(transcript):
         if transcript.stat().st_mtime_ns < stamp[1]:
             raise RuntimeError(f'Existing transcript is older than the recording; move it aside to regenerate: {transcript}')
     else:
         transcript.parent.mkdir(parents=True, exist_ok=True)
         legacy = next((path for path in (old_transcript_path(source), source.with_suffix('.cohere.txt'),
                         snagit_folder(source) / transcript.name)
-                   if path.is_file() and path.stat().st_mtime_ns >= stamp[1]), None)
+                       if has_transcript(path) and path.stat().st_mtime_ns >= stamp[1]), None)
         with TemporaryDirectory(prefix='.cohere-', dir=transcript.parent) as directory:
             pending = Path(directory) / transcript.name
             if legacy is not None:
@@ -191,9 +199,16 @@ def process_recording(source, *, language='en', title_model=None):
                                cwd=ROOT, env=environment, check=True)
             if signature(source) != stamp:
                 raise RuntimeError('Recording changed during transcription; no transcript was saved')
-            if transcript.exists():
+            if not has_transcript(pending):
+                raise RuntimeError('No transcript was produced')
+            with pending.open('r+b') as output:
+                os.fsync(output.fileno())
+            if has_transcript(transcript):
                 raise FileExistsError(transcript)
-            pending.rename(transcript)
+            if transcript.is_file():
+                pending.replace(transcript)
+            else:
+                pending.rename(transcript)
     if title_model and SNAGIT_TIMESTAMP.fullmatch(source.stem):
         try:
             source = add_title(source, transcript, stamp, title_model)
@@ -207,8 +222,9 @@ def process_recording(source, *, language='en', title_model=None):
 def watch(folder, process, *, since_ns=None, organize=False):
     scan = capture_snapshot if organize else snapshot
     previous = scan(folder)
+    include_existing = since_ns is not None and (folder / BACKFILL_MARKER).is_file()
     handled = previous if since_ns is None else {
-        source: stamp for source, stamp in previous.items() if max(stamp[1:]) < since_ns
+        source: stamp for source, stamp in previous.items() if not include_existing and max(stamp[1:]) < since_ns
     }
     failures = {}
     print(f'Watching {folder} for new or changed videos. Press Ctrl+C to stop.', flush=True)
@@ -266,6 +282,8 @@ def main():
     mode.add_argument('--file', type=Path, help='Transcribe a specific recording instead of the latest')
     mode.add_argument('--install-startup', action='store_true', help='Start a Windows background watcher now and at sign-in')
     mode.add_argument('--remove-startup', action='store_true', help='Stop and remove the Windows background watcher')
+    mode.add_argument('--queue-existing', action='store_true',
+                      help='Include existing videos when the background watcher next starts')
     parser.add_argument('--since-ns', type=int, help=argparse.SUPPRESS)
     args = parser.parse_args()
 
@@ -274,7 +292,10 @@ def main():
                      title_model=args.title_model if args.since_ns is None else None)
 
     try:
-        if args.install_startup or args.remove_startup:
+        if args.queue_existing:
+            (args.folder / BACKFILL_MARKER).touch(exist_ok=True)
+            print(f'The background watcher will include existing videos in {args.folder} on its next start.')
+        elif args.install_startup or args.remove_startup:
             setup_startup(args.folder, args.language, remove=args.remove_startup)
         elif args.watch:
             watch(args.folder, process, since_ns=args.since_ns, organize=args.since_ns is not None)
