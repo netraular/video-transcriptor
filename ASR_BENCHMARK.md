@@ -20,12 +20,12 @@ These dates are for the upstream models, not the quantized builds or runtimes us
 ## 1. Local Recommendation
 
 1. **Granite Speech 5.0 2B Q8 is the default I would use now.** It completed all five recordings, preserved key caveats in the image-cleanup and TFS clips, and needed about 3.26 GiB above idle on the new 11:37 clip. It is not consistently the best at proper names.
-2. **Cohere Transcribe 2 BF16 had the strongest terminology in the spot checks, but is not the default after the GPU reset.** It preserved `ECR` and rendered `PSKit` where the other outputs wavered. On the 6:12 technical clip it got `HashiCorp`, `CI pod`, `EC2`, and `EFS`. It completed the 1:50:50 recording in a separate run, but the 11:37 run did not finish. Its stability on this setup is unresolved.
+2. **Cohere Transcribe 2 BF16 had the strongest terminology in the spot checks and completed all five recordings after a controlled retry.** It preserved `ECR` and `PSKit`, and got `HashiCorp`, `CI pod`, `EC2`, and `EFS` on the 6:12 technical clip. On the 11:37 clip it took 34.66 s versus Granite's 33.68 s, but used 1,302 MiB more above idle. The successful retry does not explain the earlier GPU reset.
 3. **Parakeet v3 Q8 is the best low-memory option.** It was the fastest on each clip it shared with the other models and usually preserved the main decisions. Some names and technical terms were less reliable.
 4. **Faster-Whisper Large v3 Turbo INT8 is the practical Whisper upgrade.** It was strong on TFS terminology and very close to Parakeet in the accuracy spot checks, but generated an unrelated URL in one brief window in the long recording.
 5. **Qwen3-ASR 1.7B BF16 and Whisper Medium FP16 are alternatives, not upgrades over Granite on this evidence.** Qwen got `HashiCorp` and `CI pod` on the 6:12 clip, but missed the opening `ECR` on image cleanup. Medium caught `ECR` and the important deletion caveat, but rendered `ADO` as `I do` on TFS. Neither showed a consistent overall accuracy advantage.
 
-The order is a recommendation for this machine, not a measured accuracy ranking. There are no human reference transcripts for the recordings. If stability were verified separately, Cohere would be my first quality-focused challenger to Granite.
+The order is a recommendation for this machine, not a measured accuracy ranking. There are no human reference transcripts. Cohere is the quality-focused alternative; Granite keeps more VRAM headroom and had no reset in these tests.
 
 ## 2. Recommendation From Published Benchmarks
 
@@ -38,16 +38,16 @@ Lower WER is better. Granite's AMI figure is from a different evaluation, so the
 
 ## 3. Measured Speed
 
-All times are seconds. The ranking uses the four clips completed by every model. The 11:37 clip is shown separately because only three models completed it. Times include speech detection and model loading, but exclude audio extraction. Parakeet's timing includes its CLI startup and temporary WAV preparation.
+All times are seconds. All six models completed all five recordings, and the speed order is the same on each. Times include speech detection and model loading, but exclude audio extraction. Parakeet's timing includes its CLI startup and temporary WAV preparation. On 10:43, the Cohere, Medium, and Qwen results are from the follow-up session.
 
 | Rank | Model | Image cleanup | TFS archiving | Snagit 08:26 | Snagit 10:31 | Snagit 10:43 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 1 | Parakeet v3 Q8, Vulkan | 8.76 | 7.84 | 48.30 | 7.17 | 9.20 |
 | 2 | Faster-Whisper Large v3 Turbo INT8, CUDA | 23.44 | 21.24 | 141.79 | 18.12 | 23.31 |
 | 3 | Granite Speech 5.0 2B Q8, Vulkan | 37.47 | 31.67 | 208.16 | 25.07 | 33.68 |
-| 4 | Cohere Transcribe 2 BF16, CUDA | 40.70 | 39.95 | 248.12 | 37.35 | Interrupted |
-| 5 | Whisper Medium FP16, CUDA | 65.92 | 54.39 | 430.83 | 101.86 | Not run |
-| 6 | Qwen3-ASR 1.7B BF16, CUDA | 85.92 | 67.49 | 452.88 | 125.34 | Not run |
+| 4 | Cohere Transcribe 2 BF16, CUDA | 40.70 | 39.95 | 248.12 | 37.35 | 34.66 |
+| 5 | Whisper Medium FP16, CUDA | 65.92 | 54.39 | 430.83 | 101.86 | 69.88 |
+| 6 | Qwen3-ASR 1.7B BF16, CUDA | 85.92 | 67.49 | 452.88 | 125.34 | 98.86 |
 
 | Recording | Original audio | Audio sent to ASR | Windows |
 | --- | ---: | ---: | ---: |
@@ -61,23 +61,25 @@ For every completed comparison, the models received identical 16 kHz mono audio 
 
 ## 4. Peak VRAM
 
-The first three rows are comparable: peak total NVIDIA-reported GPU memory minus the median idle baseline, sampled every 100 ms during the 11:37 run. This is a device-wide estimate, not exact process accounting. The last three rows show PyTorch allocator peaks from earlier runs because same-clip sampling was interrupted; they must not be ranked directly against the first three.
+All six rows use the same recording and method: peak total NVIDIA-reported GPU memory minus each run's median idle baseline, sampled every 100 ms. This is a device-wide estimate, not exact process accounting. The runs span two sessions, so small gaps such as Qwen versus Cohere should not be treated as meaningful.
 
-| Model | Peak above idle, 11:37 clip | Peak device total, 11:37 clip | Earlier PyTorch peak reserved |
+| Model | Peak above idle, 11:37 clip | Peak device total, 11:37 clip | Run |
 | --- | ---: | ---: | ---: |
-| Parakeet v3 Q8 | 1,127 MiB (1.10 GiB) | 2,083 MiB | Not applicable |
-| Faster-Whisper Turbo INT8 | 1,241 MiB (1.21 GiB) | 2,154 MiB | Not applicable |
-| Granite Speech 5.0 2B Q8 | 3,334 MiB (3.26 GiB) | 4,300 MiB | Not applicable |
-| Cohere Transcribe 2 BF16 | No valid sample | No valid sample | 4.39 GiB, 6:12 clip |
-| Whisper Medium FP16 | Not run | Not run | 4,516 MiB (4.41 GiB), image cleanup without shared VAD |
-| Qwen3-ASR 1.7B BF16 | Not run | Not run | 4.65 GiB, earlier short-clip runs |
+| Parakeet v3 Q8 | 1,127 MiB (1.10 GiB) | 2,083 MiB | Original |
+| Faster-Whisper Turbo INT8 | 1,241 MiB (1.21 GiB) | 2,154 MiB | Original |
+| Granite Speech 5.0 2B Q8 | 3,334 MiB (3.26 GiB) | 4,300 MiB | Original |
+| Qwen3-ASR 1.7B BF16 | 4,621 MiB (4.51 GiB) | 5,604 MiB | Follow-up |
+| Cohere Transcribe 2 BF16 | 4,636 MiB (4.53 GiB) | 5,623 MiB | Follow-up |
+| Whisper Medium FP16 | 4,764 MiB (4.65 GiB) | 5,758 MiB | Follow-up |
 
 VRAM usage can vary with chunk length, decoder output, background applications, and runtime. A previously measured peak is not a guarantee of headroom or stability.
 
-## 5. GPU Incident and Limits
+Earlier PyTorch peaks are separate measurements: Cohere 4.39 GiB on the 6:12 clip, Medium 4,516 MiB on image cleanup without shared VAD, and Qwen 4.65 GiB on earlier short clips. They are allocator readings, not part of the device-wide ranking.
+
+## 5. GPU Incident, Retry, and Limits
 
 - At approximately 11:03, the displays reset during the Cohere run for the 11:37 clip. Windows recorded NVIDIA `nvlddmkm` events 14 and 153, a corrected PCI Express endpoint error (`WHEA-Logger` 17), and `LiveKernelEvent` 117. These are consistent with a GPU timeout and recovery; they do not establish that Cohere, VRAM exhaustion, or a hardware fault was the root cause.
-- No valid Cohere time, transcript, or VRAM peak was produced for that run. The interrupted batch never reached Medium or Qwen. Successful Cohere runs on other clips are retained as separate evidence, not proof that the reset is resolved.
-- GPU stress testing was paused after the incident was reported. Before another retry, check the laptop vendor's graphics driver guidance and investigate the PCIe warning if it recurs. Don't treat changing Windows timeout settings as a fix.
-- In the completed 11:37 transcripts, Granite and Parakeet both rendered `one build` in the opening where Turbo wrote `one bed`. That spot check does not establish an overall winner on a recording with missing results. Earlier CPU-only MOSS excerpts were excluded from all GPU rankings.
+- The initial Cohere attempt produced no valid result. In the follow-up, Medium and Qwen ran separately; Cohere passed a first-and-longest-window pilot and then completed all 13 windows. All three follow-up runs produced non-empty text in every window, with no new NVIDIA, display, PCIe, or LiveKernelEvent entries observed.
+- Qwen and Cohere used a 4,550 MiB PyTorch allocator limit, with no CPU inference, model changes, or changes to drivers or Windows settings. This limits PyTorch allocations, not total device usage. One successful retry does not prove that the limit prevented the reset or that the underlying issue is fixed. If it recurs, check laptop vendor driver guidance and investigate the PCIe warning.
+- On the 11:37 clip, Granite, Parakeet, Cohere, and Medium rendered `one build` in the opening where Turbo wrote `one bed`. That single spot check does not establish an overall winner. Earlier CPU-only MOSS excerpts were excluded from all GPU rankings.
 - Timestamped text, per-window JSON, and available VRAM samples are stored locally under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. This report does not contain raw transcripts or change the transcription application.
