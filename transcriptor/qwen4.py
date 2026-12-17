@@ -106,10 +106,12 @@ def analyze(text, summary=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--file', type=Path, help='Read a UTF-8 transcript instead of stdin')
     parser.add_argument('--summary', action='store_true', help='Also summarize the full transcript')
     args = parser.parse_args()
     try:
-        result = analyze(sys.stdin.buffer.read().decode('utf-8-sig').strip(), args.summary)
+        data = args.file.read_bytes() if args.file else sys.stdin.buffer.read()
+        result = analyze(data.decode('utf-8-sig').strip(), args.summary)
     except (OSError, HTTPException, RuntimeError, ValueError, KeyError, IndexError, TypeError) as error:
         parser.exit(1, f'Qwen4: {error}\n')
     print(json.dumps(result))

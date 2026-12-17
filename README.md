@@ -2,6 +2,21 @@
 
 Transcribe video to `.srt` subtitles or `.txt` using Groq, Whisper, or Cohere. Start with `python main.py` for the menu. For unattended Snagit transcription, use `python main.py snagit --watch`.
 
+## Local audio and transcript tools
+
+Run from the repository root on Windows or Linux. Windows launches the following tools in Ubuntu WSL. Relative paths are resolved from the repository root. See [Ming setup](tts/README.md) for the separate CUDA environment and [Qwen4 setup](#local-qwen4-titles-windows-default) for llama.cpp. No other workspace checkout is required.
+
+```powershell
+python main.py tts --text "Hola, esta es una prueba." --output output/tts/voz.wav
+python main.py tts --text-file input/guion.txt --output output/tts/guion.wav
+python main.py course --status
+python main.py course --max-scenes 1
+python main.py qwen4 --file input/transcript.txt
+python main.py qwen4 --file input/transcript.txt --summary
+```
+
+The menu also offers Spanish voice generation (5), transcript title and summary (6), and resuming the existing statistics course (7). The course needs a local snapshot or a source project for its initial export. Keep audio, course snapshots, models and virtual environments out of Git.
+
 See the ASR benchmark in [HTML](docs/ASR_BENCHMARK.html) or [Markdown](docs/ASR_BENCHMARK.md).
 
 ## Requisitos
