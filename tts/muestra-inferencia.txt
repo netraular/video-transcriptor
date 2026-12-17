@@ -1,0 +1,3 @@
+La probabilidad permite medir la incertidumbre. Imagina que lanzamos un dado equilibrado. La probabilidad de obtener un seis es una entre seis.
+
+Ahora pensemos en una prueba para detectar una enfermedad. Un resultado positivo no siempre significa que la persona tenga esa enfermedad. Para interpretar el resultado necesitamos saber lo frecuente que es la enfermedad y lo fiable que es la prueba. Esa es la idea central del teorema de Bayes.
