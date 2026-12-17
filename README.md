@@ -119,11 +119,11 @@ On Windows, start a background watcher now and at every sign-in:
 .\venv\Scripts\python.exe main.py snagit --install-startup
 ```
 
-The default folder is `%USERPROFILE%\Desktop\Snagit`. The scheduled task waits for captures to stop changing, then moves `.mp4` files to `Videos` and `.snagx` files to `Screenshots` without changing filenames or overwriting existing files. Transcripts are stored in `Videos\Transcripts`. Matching transcripts from the old top-level `Transcripts` folder are moved there as well.
+The default folder is `%USERPROFILE%\Desktop\Snagit`. The scheduled task waits for captures to stop changing, then moves `.mp4` files to `Videos` and `.snagx` files to `Screenshots` without overwriting existing files. Transcripts are stored in `Videos\Transcripts`. Matching transcripts from the old top-level `Transcripts` folder are moved there as well. New timestamp-only recordings get a local Qwen4 title after transcription.
 
 By default, recordings that were already present at setup are organized but not transcribed automatically. To also include them, run `python main.py snagit --queue-existing`. This opts the folder in across watcher restarts and Windows sign-ins, without starting a second transcription process.
 
-If the PC shuts down mid-transcription, the watcher restarts the unfinished video from the beginning at the next sign-in. Completed transcripts are reused. Temporary outputs are never treated as complete. The task catches up on eligible recordings and retries failures after five minutes. Logs go to `%LOCALAPPDATA%\VideoTranscriptor\snagit-watcher.log`. To stop it and remove the sign-in task, run `python main.py snagit --remove-startup`.
+If the PC shuts down mid-transcription, the watcher restarts the unfinished video from the beginning at the next sign-in. Completed transcripts are reused. Temporary outputs are never treated as complete. The task catches up on eligible recordings and retries failures after five minutes. Logs go to `%LOCALAPPDATA%\VideoTranscriptor\snagit-tray.log`. To stop it and remove the sign-in task, run `python main.py snagit --remove-startup`.
 
 For manual use, run `python main.py` and choose **3** for the latest video or **4** to watch for new videos until `Ctrl+C`. The launcher uses the project's `.venv-cohere` environment if present, or reuses the existing Windows benchmark runtime and checkpoint under `%LOCALAPPDATA%\VideoTranscriptor\model-benchmark`. Otherwise it uses the current Python environment, which needs the Cohere setup above.
 
@@ -135,7 +135,20 @@ python main.py snagit --file "$env:USERPROFILE\Desktop\Snagit\2026-12-10_10-43-0
 
 Use `--file` to process a specific existing recording and `--language` if the recording is not in English.
 
-### Optional Local Titles for Manual Runs
+### Local Qwen4 titles (Windows default)
+
+The tray task and manual Snagit commands use Qwen4 after the Cohere subprocess exits. The watcher titles only newly transcribed timestamp-only recordings and pending retries, not archived transcripts. `--file` can explicitly title an existing timestamp-only recording. Use `--no-title` on manual runs to preserve the original name.
+
+Install WSL with the `Ubuntu` distribution, Python 3.10+, NVIDIA CUDA support and Windows `nvidia-smi`. In the default Ubuntu user's home directory, install these files outside Git:
+
+- `~/.cache/snagit-qwen4/llama-b13411/`: [llama.cpp b13411](https://github.com/ggml-org/llama.cpp/releases/tag/b13411) Linux CUDA `llama-server` and shared libraries.
+- `~/.cache/snagit-qwen4/`: both [Qwen4-35B-A3B UD-Q4_K_M shards](https://huggingface.co/unsloth/Qwen4-35B-A3B-GGUF/tree/3260a77d6f04ad2a5b227b1915b6a1d148140fad/UD-Q4_K_M), without an extra subdirectory.
+
+The fixed profile uses 16,384 context tokens, 1,024 MiB expert cache, 8/16 threads and a 2,048-token microbatch. With less than 4,900 MiB free on GPU 0 or a model failure, the scheduled watcher keeps the transcript and `.cohere.title-pending` marker for retry. No text is sent to a remote service. The model is unloaded after each request.
+
+For standalone JSON output from Ubuntu, run `python3 transcriptor/qwen4.py < transcript.txt`. Add `--summary` for a full-text three-point summary within the context limit. The watcher requests only a title and samples up to 12,000 characters.
+
+### Optional Ollama override for manual runs
 
 Start Ollama with a local model already installed. To disable Ollama's cloud features, set `$env:OLLAMA_NO_CLOUD = '1'` in the PowerShell where you start `ollama serve`.
 
@@ -144,9 +157,9 @@ python main.py snagit --title-model qwen3.5:4b
 python main.py snagit --watch --title-model qwen3.5:4b
 ```
 
-To enable titles from menu options **3** and **4**, set `$env:SNAGIT_TITLE_MODEL = 'qwen3.5:4b'` in the PowerShell where you launch `main.py`. Titling sends a transcript excerpt to Ollama at `127.0.0.1:11434`, after Cohere has released its GPU memory. Ollama can use CPU and GPU for titles; transcription stays CUDA-only.
+To select Ollama from menu options **3** and **4**, set `$env:SNAGIT_TITLE_MODEL = 'qwen3.5:4b'` in the PowerShell where you launch `main.py`. This override sends an excerpt to Ollama at `127.0.0.1:11434` after Cohere exits.
 
-Titling **renames** timestamp-only recordings and their transcripts, for example `2026-12-10_10-43-03 - Grid Testing and Patching.mp4`. It keeps the original date and time, leaves already-titled recordings alone, and retains the transcript if title generation fails. Leave this option off if another application relies on the original video path.
+Both providers **rename** timestamp-only recordings and their transcripts, for example `2026-12-10_10-43-03 - Grid Testing and Patching.mp4`. They keep the original date and time, leave already-titled recordings alone, and retain the transcript if title generation fails.
 
 ## Tests
 

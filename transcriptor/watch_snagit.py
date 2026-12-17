@@ -120,12 +120,37 @@ def ollama_request(route, payload):
         return body
 
 
+def qwen4_title(text):
+    if os.name == 'nt':
+        command = ['wsl.exe', '--distribution', 'Ubuntu', '--cd', str(ROOT), '--exec',
+                   'python3', '-I', 'transcriptor/qwen4.py']
+    else:
+        command = [sys.executable, '-I', str(ROOT / 'transcriptor' / 'qwen4.py')]
+    try:
+        memory = subprocess.run(['nvidia-smi', '--id=0', '--query-gpu=memory.free',
+                                 '--format=csv,noheader,nounits'], capture_output=True, check=True, timeout=10)
+        if int(memory.stdout.strip()) < 4900:
+            raise RuntimeError('Qwen4 needs at least 4900 MiB of free VRAM')
+        result = subprocess.run(command, input=text.encode('utf-8'), capture_output=True, timeout=300)
+        if result.returncode:
+            detail = result.stderr.decode('utf-8', errors='replace').strip()[-300:]
+            raise RuntimeError(f'Qwen4 exited with code {result.returncode}: {detail}')
+        title = json.loads(result.stdout)['title']
+        if not isinstance(title, str) or not re.fullmatch(r'[^\W_]+(?: [^\W_]+){2,6}', title) or len(title) > 80:
+            raise ValueError('Invalid title')
+        return title
+    except (subprocess.SubprocessError, ValueError, KeyError, TypeError) as error:
+        raise RuntimeError(f'Local Qwen4 titling failed: {error}') from error
+
+
 def generate_title(transcript, model):
     if re.search(r'(^|[:/-])cloud($|[:/-])', model, re.IGNORECASE):
         raise RuntimeError('Choose an installed local Ollama model, not a cloud model')
     text = transcript.read_text(encoding='utf-8').strip()
     if not text:
         raise RuntimeError('Cannot title an empty transcript')
+    if model == 'qwen4':
+        return qwen4_title(text)
     if len(text) > 3600:
         middle = len(text) // 2
         text = '\n[... excerpt ...]\n'.join((text[:1200], text[middle - 600:middle + 600], text[-1200:]))
@@ -175,8 +200,10 @@ def add_title(source, transcript, stamp, model):
     return target
 
 
-def process_recording(source, *, language='en', title_model=None):
+def process_recording(source, *, language='en', title_model=None, new_titles_only=False):
     transcript = transcript_path(source)
+    pending_title = transcript.with_suffix('.title-pending')
+    should_title = title_model and SNAGIT_TIMESTAMP.fullmatch(source.stem)
     stamp = signature(source)
     if stamp is None or source.suffix.lower() != '.mp4':
         raise RuntimeError(f'Recording is unavailable: {source}')
@@ -205,13 +232,16 @@ def process_recording(source, *, language='en', title_model=None):
                 os.fsync(output.fileno())
             if has_transcript(transcript):
                 raise FileExistsError(transcript)
+            if should_title and legacy is None:
+                pending_title.touch()
             if transcript.is_file():
                 pending.replace(transcript)
             else:
                 pending.rename(transcript)
-    if title_model and SNAGIT_TIMESTAMP.fullmatch(source.stem):
+    if should_title and (not new_titles_only or pending_title.is_file()):
         try:
             source = add_title(source, transcript, stamp, title_model)
+            pending_title.unlink(missing_ok=True)
         except (RuntimeError, OSError):
             print(f'Transcript kept: {transcript}', flush=True)
             raise
@@ -275,8 +305,10 @@ def main():
     parser = argparse.ArgumentParser(description='Transcribe Snagit recordings locally with Cohere on CUDA.')
     parser.add_argument('--folder', type=Path, default=DEFAULT_FOLDER, help='Snagit recording folder')
     parser.add_argument('--language', default='en', help='Recording language (default: en)')
-    parser.add_argument('--title-model', default=os.environ.get('SNAGIT_TITLE_MODEL'),
-                        help='Rename timestamp-only recordings using an installed local Ollama model')
+    titles = parser.add_mutually_exclusive_group()
+    titles.add_argument('--title-model', default=os.environ.get('SNAGIT_TITLE_MODEL', 'qwen4' if os.name == 'nt' else None),
+                        help='Use qwen4 (Windows default) or an installed local Ollama model')
+    titles.add_argument('--no-title', action='store_true', help='Keep the timestamp-only filename')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--watch', action='store_true', help='Watch for new or changed recordings')
     mode.add_argument('--file', type=Path, help='Transcribe a specific recording instead of the latest')
@@ -288,8 +320,8 @@ def main():
     args = parser.parse_args()
 
     def process(source):
-        return process_recording(source, language=args.language,
-                     title_model=args.title_model if args.since_ns is None else None)
+        return process_recording(source, language=args.language, title_model=None if args.no_title else args.title_model,
+                     new_titles_only=args.watch)
 
     try:
         if args.queue_existing:
