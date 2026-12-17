@@ -1,4 +1,3 @@
-from base64 import b64encode
 import os
 from pathlib import Path
 import subprocess
@@ -8,10 +7,6 @@ import time
 
 TASK_NAME = 'Video Transcriptor - Snagit'
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def quote_powershell(value):
-    return "'" + str(value).replace("'", "''") + "'"
 
 
 def setup_startup(folder, language, *, remove=False):
@@ -30,23 +25,33 @@ def setup_startup(folder, language, *, remove=False):
     else:
         if not folder.is_dir():
             raise RuntimeError(f'Snagit folder not found: {folder}')
-        log = Path(environment['LOCALAPPDATA']) / 'VideoTranscriptor' / 'snagit-watcher.log'
+        pythonw = Path(sys.executable).with_name('pythonw.exe')
+        if not pythonw.is_file():
+            raise RuntimeError(f'Windowless Python not found: {pythonw}')
+        log = Path(environment['LOCALAPPDATA']) / 'VideoTranscriptor' / 'snagit-tray.log'
         log.parent.mkdir(parents=True, exist_ok=True)
-        worker = f'''$env:SNAGIT_TITLE_MODEL = $null
-        & {quote_powershell(sys.executable)} -u -m transcriptor.watch_snagit --watch `
-          --folder {quote_powershell(folder.resolve())} --language {quote_powershell(language)} `
-          --since-ns {time.time_ns()} >> {quote_powershell(log)} 2>&1
-        exit $LASTEXITCODE
-        '''
-        environment['SNAGIT_TASK_COMMAND'] = b64encode(worker.encode('utf-16-le')).decode('ascii')
+        environment['SNAGIT_PYTHONW'] = str(pythonw)
+        environment['SNAGIT_TASK_COMMAND'] = subprocess.list2cmdline([
+            '-m', 'transcriptor.snagit_tray', '--watch', '--folder', str(folder.resolve()),
+            '--language', language, '--since-ns', str(time.time_ns()),
+        ])
         environment['SNAGIT_TASK_ROOT'] = str(ROOT)
-        script = '''
+        script = r'''
         $task = Get-ScheduledTask -TaskName $env:SNAGIT_TASK_NAME -ErrorAction SilentlyContinue
+        $arguments = $env:SNAGIT_TASK_COMMAND
+        if ($task) {
+            $previous = $task.Actions[0].Arguments
+            if ($previous -match '-EncodedCommand\s+(\S+)') {
+                $previous = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($Matches[1]))
+            }
+            if ($previous -match '--since-ns\s+(\d+)') {
+                $arguments = $arguments -replace '\d+$', $Matches[1]
+            }
+        }
+        $action = New-ScheduledTaskAction -Execute $env:SNAGIT_PYTHONW `
+            -Argument $arguments -WorkingDirectory $env:SNAGIT_TASK_ROOT
         if (-not $task) {
             $user = [Security.Principal.WindowsIdentity]::GetCurrent().Name
-            $action = New-ScheduledTaskAction -Execute (Join-Path $PSHOME 'powershell.exe') `
-                -Argument "-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand $env:SNAGIT_TASK_COMMAND" `
-                -WorkingDirectory $env:SNAGIT_TASK_ROOT
             $trigger = New-ScheduledTaskTrigger -AtLogOn -User $user
             $principal = New-ScheduledTaskPrincipal -UserId $user -LogonType Interactive -RunLevel Limited
             $settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
@@ -54,8 +59,12 @@ def setup_startup(folder, language, *, remove=False):
                 -RestartCount 3 -RestartInterval (New-TimeSpan -Minutes 1)
             Register-ScheduledTask -TaskName $env:SNAGIT_TASK_NAME -Action $action -Trigger $trigger `
                 -Principal $principal -Settings $settings | Out-Null
+        } else {
+            Set-ScheduledTask -TaskName $env:SNAGIT_TASK_NAME -Action $action | Out-Null
         }
-        Start-ScheduledTask -TaskName $env:SNAGIT_TASK_NAME
+        if (-not $task -or $task.State -ne 'Running') {
+            Start-ScheduledTask -TaskName $env:SNAGIT_TASK_NAME
+        }
         '''
     subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
                     "$ErrorActionPreference = 'Stop'; " + script], env=environment, check=True)
